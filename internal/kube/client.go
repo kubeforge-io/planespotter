@@ -100,6 +100,9 @@ func ConfigFromKubeconfig(path, kubeContext string) (*rest.Config, string, error
 	return cfg, name, nil
 }
 
+// ConfigInCluster loads the ServiceAccount configuration of the pod.
+func ConfigInCluster() (*rest.Config, error) { return rest.InClusterConfig() }
+
 // maxThrottleRetries bounds how long Get waits out 429 responses.
 const maxThrottleRetries = 120
 

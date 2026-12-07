@@ -1,0 +1,9 @@
+Planespotter is starting. Its first sync takes about 20 seconds per 50,000 resources.
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "planespotter.fullname" . }} 8080:{{ .Values.service.port }}
+
+Then open http://127.0.0.1:8080. Kinds it may not read are listed at /api/v1/kinds with state "forbidden".
+{{- if not .Values.rbac.crossplaneViewRole }}
+
+rbac.crossplaneViewRole is empty: grant read access to your Crossplane kinds with rbac.extraRules.
+{{- end }}

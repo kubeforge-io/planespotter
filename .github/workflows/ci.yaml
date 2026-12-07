@@ -1,0 +1,88 @@
+name: ci
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: make build
+      - run: make test
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint charts/planespotter
+      - name: A default install grants read verbs only
+        run: |
+          helm template ps charts/planespotter -n planespotter > default.yaml
+          if grep -E 'verbs:' default.yaml | grep -vE '^\s*verbs: \["get", "list", "watch"\]$'; then
+            echo "a default install must grant get, list and watch only" >&2; exit 1
+          fi
+      - name: Secrets cannot be granted
+        run: |
+          if helm template ps charts/planespotter --set-json 'rbac.extraRules=[{"apiGroups":[""],"resources":["secrets"]}]'; then
+            echo "the chart accepted a rule on secrets" >&2; exit 1
+          fi
+
+  # Installs Crossplane and the chart into a kind cluster, with two replicas
+  # so the Lease and forwarding paths run.
+  install:
+    runs-on: ubuntu-latest
+    needs: [test, chart]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: planespotter
+      - name: Build and load the image
+        run: |
+          docker build -t planespotter:ci --build-arg VERSION=ci .
+          kind load docker-image planespotter:ci --name planespotter
+      - name: Install Crossplane
+        run: |
+          helm repo add crossplane-stable https://charts.crossplane.io/stable
+          helm install crossplane crossplane-stable/crossplane -n crossplane-system --create-namespace --wait --timeout 5m
+      - name: Install Planespotter
+        run: |
+          helm install planespotter charts/planespotter -n planespotter --create-namespace \
+            --set image.repository=planespotter --set image.tag=ci --set replicaCount=2 \
+            --wait --timeout 5m
+      - name: It syncs, reads what it should and nothing else
+        run: |
+          kubectl -n planespotter port-forward svc/planespotter 8080:80 &
+          for i in $(seq 60); do
+            curl -fsS http://127.0.0.1:8080/api/v1/status | tee status.json | grep -q '"state":"ready"' && break
+            sleep 2
+          done
+          grep -q '"state":"ready"' status.json
+          # Crossplane's own kinds are followed and none is forbidden.
+          curl -fsS http://127.0.0.1:8080/api/v1/kinds | tee kinds.json | grep -q '"kind":"Provider"'
+          ! grep -q '"state":"forbidden"' kinds.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/objects)" = 405
+          sa=system:serviceaccount:planespotter:planespotter
+          test "$(kubectl auth can-i get secrets -A --as $sa)" = no
+          test "$(kubectl auth can-i delete providers.pkg.crossplane.io --as $sa)" = no
+      - name: Logs on failure
+        if: failure()
+        run: |
+          kubectl -n planespotter get pods,lease -o wide
+          kubectl -n planespotter logs -l app.kubernetes.io/name=planespotter --tail=200 --prefix

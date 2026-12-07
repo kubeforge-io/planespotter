@@ -20,7 +20,7 @@ Planespotter makes exactly two kinds of write call, and the guarantee is restate
 | Write | Target | Granted by | When |
 | --- | --- | --- | --- |
 | `create selfsubjectaccessreviews` | Nothing is stored. The API server answers and forgets. | `system:basic-user`, which every authenticated identity has. The chart grants nothing. | Once per discovered kind, at start and when a CRD appears. |
-| `create`, `update` on one Lease | `leases/<release>-leader` in the release namespace | A namespaced Role in the chart. `update` is limited by `resourceNames`. | Only when `replicaCount > 1`. |
+| `create`, `get`, `update` on one Lease | `leases/<release>-leader` in the release namespace | A namespaced Role in the chart. `update` is limited by `resourceNames`. | Only when `replicaCount > 1`. |
 
 The three layers from the handoff stay, each with the exception written down:
 

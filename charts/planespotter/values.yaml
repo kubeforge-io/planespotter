@@ -1,0 +1,72 @@
+# One replica needs no Lease and makes no write to the cluster at all.
+# With two or more, the replicas share one set of watches through a Lease in
+# the release namespace: one ingests and answers, the others forward to it.
+# Extra replicas add availability, not capacity.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/kubeforge-io/planespotter
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Name shown in the UI, to tell clusters apart.
+clusterName: ""
+
+rbac:
+  create: true
+  # Crossplane's RBAC manager keeps this ClusterRole up to date with read
+  # access to every Crossplane kind, including those of providers and XRDs
+  # installed later. It grants nothing on Secrets. Set to "" if you run
+  # Crossplane without its RBAC manager, and grant access with extraRules.
+  crossplaneViewRole: crossplane-view
+  # Further read access, for kinds your composites compose that are not
+  # Crossplane's. Only get, list and watch are accepted, and never on Secrets.
+  # extraRules:
+  #   - apiGroups: [""]
+  #     resources: ["configmaps"]
+  #   - apiGroups: ["apps"]
+  #     resources: ["deployments"]
+  extraRules: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# API server requests per second, at most.
+qps: 50
+
+service:
+  type: ClusterIP
+  port: 80
+
+# Planespotter has no authentication of its own yet. Put it behind something
+# that does before exposing it.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tls: []
+
+# Memory grows with the number of resources: allow about 150Mi plus 2Ki per
+# resource. 512Mi covers 150,000.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""

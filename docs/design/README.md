@@ -18,7 +18,7 @@ This is the M0 deliverable from the project handoff: one decision record per con
 | [0008](adr/0008-live-updates.md) | Live updates | Server-Sent Events, numbered batches on a 250 ms tick, resync on reconnect. | Write-to-index p99 487 ms |
 | [0009](adr/0009-detail-view.md) | Detail view | Live GET, cached by UID and resource version. Secret block and redaction in the client wrapper. | Not benchmarked |
 | [0010](adr/0010-graph-rendering.md) | Graph rendering | Graph rooted at one composite; no whole-cluster map. Tree table by default, tidy-tree layout, large trees behind a warning. | Layout 2.2 ms against 1,209 ms |
-| [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Active/passive Deployment with a Lease. Only the leader watches and is Ready; a standby takes over after one sync. | Not built; inferred |
+| [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Deployment with a Lease. Only the leader watches; standbys forward to it and take over after one sync. | Failover 2.4 s graceful, 17 s hard, at 5k objects |
 | [0012](adr/0012-local-mode.md) | Local mode | Same binary, `planespotter local`, loopback only, CGO-free. | Not benchmarked |
 | [0013](adr/0013-read-only-guarantee.md) | Read-only guarantee | Two documented write calls: SelfSubjectAccessReview and one Lease. | SSAR 1.2 ms each |
 
@@ -39,7 +39,7 @@ flowchart TB
         HTTP[HTTP: REST, SSE, embedded UI]
         ING --> SEM --> IDX --> HTTP
       end
-      SB[Standby pod, not Ready: no watches, no index]
+      SB[Standby pod: no watches, no index, forwards to the leader]
       SVC[Service]
     end
   end
@@ -47,7 +47,8 @@ flowchart TB
   ACC -- "SelfSubjectAccessReview" --> API
   HTTP -. "GET one object, on click" .-> API
   SB -. "Lease" .- leader
-  SVC --> HTTP
+  SVC --> HTTP & SB
+  SB -- "forwards GET" --> HTTP
   U[Browser] -- "GET, SSE" --> SVC
 ```
 
@@ -59,7 +60,7 @@ One binary, one workload. Data moves in one direction:
 4. **The index** holds projections, the composition graph with health counters, and bitmap search indexes.
 5. **HTTP** serves lists, trees, search and an SSE stream of changes from the index, and fetches a full object from the API server only when a user opens one.
 6. **Nothing is written to disk.** A restarted pod rebuilds from the API server in one sync ([ADR-0004](adr/0004-no-bundled-store.md)).
-7. **A standby pod**, when there is one, holds only a claim on the Lease and syncs when it wins it ([ADR-0011](adr/0011-replicas-and-ha.md)).
+7. **A standby pod**, when there is one, forwards requests to the leader and syncs when it wins the Lease ([ADR-0011](adr/0011-replicas-and-ha.md)).
 
 ### API sketch
 
@@ -130,7 +131,7 @@ Each is argued in its ADR. They are listed here so the review can accept or reje
 1. **Two write calls exist.** SelfSubjectAccessReview and a Lease, by the project owner's decision. The guarantee is reworded to "never writes to anything it shows" ([ADR-0013](adr/0013-read-only-guarantee.md)).
 2. **No bundled store at all**, embedded or external. The index lives in memory and rebuilds from the API server ([ADR-0004](adr/0004-no-bundled-store.md)).
 3. **History is in memory** and does not survive a restart until an optional history backend exists ([ADR-0005](adr/0005-history.md)).
-4. **Extra replicas are standbys**, not readers: active/passive on a Deployment ([ADR-0011](adr/0011-replicas-and-ha.md)).
+4. **Extra replicas are standbys** that forward to the leader, not readers ([ADR-0011](adr/0011-replicas-and-ha.md)).
 5. **"One LIST per kind" is read as one pass per kind.** The paged fallback makes several bounded requests for a large kind. The preferred path makes no LIST at all ([ADR-0002](adr/0002-api-server-load.md)).
 6. **client-go informers are not used for ingestion.** They cannot meet the memory budget ([ADR-0002](adr/0002-api-server-load.md)).
 7. **ELK and dagre are not used for trees.** They miss the 1 s budget at 2,000 nodes; a tidy-tree layout does not ([ADR-0010](adr/0010-graph-rendering.md)).

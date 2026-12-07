@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "replicaCount": { "type": "integer", "minimum": 1 },
+    "qps": { "type": "number", "exclusiveMinimum": 0 },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "crossplaneViewRole": { "type": "string" },
+        "extraRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["apiGroups", "resources"],
+            "additionalProperties": false,
+            "properties": {
+              "apiGroups": { "type": "array", "items": { "type": "string" } },
+              "resources": {
+                "type": "array",
+                "items": { "type": "string", "not": { "enum": ["secrets", "*"] } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
