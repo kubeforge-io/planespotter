@@ -23,6 +23,14 @@ Every view was reviewed three times, once for each of the people who have to be 
 - **Empty is shown as empty.** A dash for a field that has no value, so a blank cell never means "not loaded".
 - **Tabs switch what is shown, segments switch how.** YAML and Events are tabs; Graph and Tree are a segment.
 
+## Every page opens the same way
+
+A verdict, then the totals, then the detail. The verdict is one sentence in a card with a tick or an exclamation mark: "All 7 packages healthy", "1 of 12 APIs cannot be served", "1,244 resources report 8 distinct errors". Under it sit headline tiles, and under those the table. An object's page follows the same shape: its verdict is its state, its facts sit in the card, and a composite shows how many of the resources it composes are ready.
+
+The resource list is the exception in size only: it is a working surface, so its verdict is one line above the table, and the filter counts beside it carry a faint bar each so the shape of the data shows before a filter is chosen.
+
+Where a table has a count of resources per row (managed resources per provider, composites per API), the cell is a bar with its figures: length is the row against the largest, red is the part not ready.
+
 ## Charts
 
 Charts are on Overview, where the question is "how much, and where", and nowhere a number in a table already answers it. The page has to be worth opening on a good day too, so it shows what exists and where it lives, not only what is broken.

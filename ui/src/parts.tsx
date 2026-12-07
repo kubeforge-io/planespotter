@@ -167,3 +167,86 @@ export function PageHead({ title, hint, children }: { title: string; hint?: Reac
     </div>
   );
 }
+
+export type Tone = "ok" | "warn" | "bad";
+
+// Hero opens a page with its verdict: one sentence that says how things
+// stand, and under it whatever shows the whole at a glance.
+export function Hero({ tone, title, sub, aside, children }: { tone: Tone; title: ReactNode; sub?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className={`hero ${tone}`}>
+      <div className="top">
+        <span className="icon" aria-hidden="true">{tone === "ok" ? "✓" : "!"}</span>
+        <div className="words">
+          <h2>{title}</h2>
+          {sub && <div className="sub">{sub}</div>}
+        </div>
+        {aside && <div className="aside">{aside}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// SplitBar is one whole split into healthy, unhealthy and the rest, each
+// part labelled with its share and leading to the list of it.
+export function SplitBar({ healthy, unhealthy, other = 0, q = "", noun }: { healthy: number; unhealthy: number; other?: number; q?: string; noun: string }) {
+  const total = healthy + unhealthy + other;
+  if (total === 0) return null;
+  const pct = (n: number) => `${((n / total) * 100).toFixed(n / total < 0.1 && n > 0 ? 1 : 0)}%`;
+  const to = (t: string) => listPath(`${q} ${t}`.trim());
+  return (
+    <>
+      <div className="split-bar" role="img" aria-label={`${healthy} healthy, ${unhealthy} unhealthy, ${other} other, of ${total}`}>
+        {healthy > 0 && <Link to={to("state:healthy")} className="healthy" style={{ flex: `${healthy} 0 0` }} title={`${healthy.toLocaleString()} healthy`}>{pct(healthy)}</Link>}
+        {unhealthy > 0 && <Link to={to("state:unhealthy")} className="unhealthy" style={{ flex: `${unhealthy} 0 auto` }} title={`${unhealthy.toLocaleString()} unhealthy`}>{pct(unhealthy)}</Link>}
+        {other > 0 && <Link to={to("-state:healthy -state:unhealthy")} className="other" style={{ flex: `${other} 0 auto` }} title={`${other.toLocaleString()} deleting or of unknown state`}>{pct(other)}</Link>}
+      </div>
+      <div className="legend">
+        <span><i className="k-ok" /><b>{healthy.toLocaleString()}</b> healthy</span>
+        {unhealthy > 0 && <span><i className="k-bad" /><b>{unhealthy.toLocaleString()}</b> unhealthy</span>}
+        {other > 0 && <span><i className="k-warn" /><b>{other.toLocaleString()}</b> deleting or unknown</span>}
+        <span>of <b>{total.toLocaleString()}</b> {noun}</span>
+      </div>
+    </>
+  );
+}
+
+// Tile is one headline number with how it splits into well and not.
+export function Tile({ label, c, to, word = "not ready", good = "all ready" }: { label: string; c: Count; to: string; word?: string; good?: string }) {
+  const share = c.total ? c.unready / c.total : 0;
+  return (
+    <Link to={to} className="tile">
+      <span className="label">{label}</span>
+      <span className="value">{c.total.toLocaleString()}</span>
+      <Bar total={c.total} bad={c.unready} />
+      <span className="foot">
+        {c.total === 0 ? "none" : c.unready === 0 ? good : (
+          <>
+            <b>{c.unready.toLocaleString()} {word}</b> · {(share * 100).toFixed(share < 0.1 ? 1 : 0)}%
+          </>
+        )}
+      </span>
+    </Link>
+  );
+}
+
+// Meter is a bar with its figures, for a table cell or a list row: how
+// many there are against the largest row, and how many are not ready.
+export function Meter({ c, q, scale }: { c: Count; q: string; scale: number }) {
+  if (c.total === 0) return <span className="none">0</span>;
+  return (
+    <span className="meter">
+      <Bar total={c.total} bad={c.unready} scale={scale} />
+      <span className="fig">
+        <Link to={listPath(q)}>{c.total.toLocaleString()}</Link>
+        {c.unready > 0 && (
+          <>
+            {" · "}
+            <Link to={listPath(`${q} -state:healthy`)} className="bad">{c.unready.toLocaleString()} not ready</Link>
+          </>
+        )}
+      </span>
+    </span>
+  );
+}

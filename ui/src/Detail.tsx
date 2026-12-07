@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
-import { Ago, Cond, Copy, Counts, Enum, group, ObjectLink, roleName, Section, State, Table } from "./parts";
+import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, roleName, Section, State, Table } from "./parts";
 import { Events, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
@@ -86,21 +86,40 @@ export function Detail({ uid }: { uid: string }) {
         <span className="none">/</span>
         <span>{obj.kind}</span>
       </nav>
-      <div className="title">
-        <State s={obj.state} paused={obj.paused} />
-        <h2>
-          {obj.kind} <span className="mono">{fullName}</span>
-        </h2>
-        <Copy text={obj.name} label="Copy name" />
-      </div>
-      <div className="facts">
-        <Fact k="Role"><Enum v={roleName(obj.role)} /></Fact>
-        <Fact k="API group"><span className="mono">{group(obj.apiVersion)}</span></Fact>
-        <Fact k="Version"><Enum v={obj.apiVersion.split("/").pop()!} /></Fact>
-        <Fact k="Scope">{obj.namespace ? <span className="mono">{obj.namespace}</span> : <Enum v="cluster" />}</Fact>
-        <Fact k="Created"><Ago t={obj.created} suffix=" ago" /></Fact>
-        {obj.externalName && <Fact k="External name"><span className="mono">{obj.externalName}</span></Fact>}
-      </div>
+      <Hero
+        tone={obj.state === "healthy" ? "ok" : obj.state === "unhealthy" ? "bad" : "warn"}
+        title={
+          <>
+            {obj.kind} <span className="mono">{fullName}</span>
+          </>
+        }
+        aside={
+          <>
+            <State s={obj.state} paused={obj.paused} />
+            <Copy text={obj.name} label="Copy name" />
+          </>
+        }
+        sub={
+          <div className="facts">
+            <Fact k="Role"><Enum v={roleName(obj.role)} /></Fact>
+            <Fact k="API group"><span className="mono">{group(obj.apiVersion)}</span></Fact>
+            <Fact k="Version"><Enum v={obj.apiVersion.split("/").pop()!} /></Fact>
+            <Fact k="Scope">{obj.namespace ? <span className="mono">{obj.namespace}</span> : <Enum v="cluster" />}</Fact>
+            <Fact k="Created"><Ago t={obj.created} suffix=" ago" /></Fact>
+            {obj.externalName && <Fact k="External name"><span className="mono">{obj.externalName}</span></Fact>}
+          </div>
+        }
+      >
+        {hasTree && (
+          <div className="composed">
+            <span className="label">Composed resources</span>
+            <Bar total={root.descendants} bad={root.unready} />
+            <span className="dim">
+              {root.unready > 0 ? <><b className="bad">{root.unready.toLocaleString()} not ready</b> of {root.descendants.toLocaleString()}</> : `all ${root.descendants.toLocaleString()} ready`}
+            </span>
+          </div>
+        )}
+      </Hero>
       {error && <p className="error">{error}</p>}
 
       {obj.state === "deleting" && (

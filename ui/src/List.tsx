@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getObjects, type Page, type Row, type Status } from "./api";
 import { useRevision } from "./live";
-import { Ago, Cond, group, State, Table } from "./parts";
+import { Ago, Bar, Cond, group, State, Table } from "./parts";
 import { Link } from "./router";
 
 const FACETS: { field: string; key: string; title: string }[] = [
@@ -128,10 +128,7 @@ export function List(_: { status: Status | null }) {
           ))}
         </aside>
         <main>
-          <p className="count">
-            {page ? `${page.total.toLocaleString()} resources` : "Loading"}
-            {page && rows.length < page.total ? `, showing ${rows.length.toLocaleString()}` : ""}
-          </p>
+          <Summary page={page} shown={rows.length} />
           <Table min={980} cols={[116, "15%", "10%", "22%", 86, 78, 70, 0, 62]}>
             <thead>
               <tr>
@@ -188,6 +185,26 @@ export function List(_: { status: Status | null }) {
   );
 }
 
+// Summary says how what the filter matches is doing, before any row is read.
+function Summary({ page, shown }: { page: Page | null; shown: number }) {
+  if (!page) return <p className="count">Loading</p>;
+  const st = page.facets.state ?? {};
+  const healthy = st.healthy ?? 0, bad = page.total - healthy;
+  return (
+    <div className="strip">
+      <span className="big">{page.total.toLocaleString()}</span>
+      <span>{page.total === 1 ? "resource" : "resources"}</span>
+      {page.total > 0 && <Bar total={page.total} bad={bad} />}
+      {page.total > 0 && (
+        <span className="dim">
+          {bad === 0 ? "all healthy" : <><b className="bad">{bad.toLocaleString()} not healthy</b> · {healthy.toLocaleString()} healthy</>}
+        </span>
+      )}
+      {shown < page.total && <span className="dim push">showing the first {shown.toLocaleString()}</span>}
+    </div>
+  );
+}
+
 function Facet(props: { title: string; counts: Record<string, number>; active: (v: string) => boolean; onPick: (v: string) => void }) {
   const [all, setAll] = useState(false);
   const entries = Object.entries(props.counts)
@@ -195,6 +212,7 @@ function Facet(props: { title: string; counts: Record<string, number>; active: (
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (entries.length === 0) return null;
   const visible = all ? entries : entries.slice(0, FACET_ROWS);
+  const max = entries[0][1];
   return (
     <section>
       <h3 className="label">{props.title}</h3>
@@ -202,6 +220,7 @@ function Facet(props: { title: string; counts: Record<string, number>; active: (
         {visible.map(([v, n]) => (
           <li key={v}>
             <button className={props.active(v) ? "on" : ""} onClick={() => props.onPick(v)} title={v}>
+              <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
               <span>{v}</span>
               <span className="n">{n.toLocaleString()}</span>
             </button>

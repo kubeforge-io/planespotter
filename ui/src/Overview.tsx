@@ -1,6 +1,6 @@
 import { getApis, getFacets, getOverview, getPackages, listPath, type Count, type OverviewLine, type Row } from "./api";
 import { ErrorTable } from "./Errors";
-import { Bar, ObjectLink, Section, Table } from "./parts";
+import { Bar, Hero, ObjectLink, Section, SplitBar, Table, Tile } from "./parts";
 import { Link } from "./router";
 import { useLive } from "./useLive";
 
@@ -46,58 +46,30 @@ export function Overview() {
     .sort((a, b) => b.c.total - a.c.total);
 
   const tone = problems > 0 ? "bad" : unhealthy > 0 ? "warn" : "ok";
-  const pct = (n: number) => `${((n / total) * 100).toFixed(n / total < 0.1 && n > 0 ? 1 : 0)}%`;
 
   return (
     <div className="page narrow">
-      <div className={`hero ${tone}`}>
-        <div className="top">
-          <span className="icon" aria-hidden="true">{tone === "ok" ? "✓" : "!"}</span>
-          <div>
-            <h2>
-              {problems > 0
-                ? `${problems} platform ${problems === 1 ? "problem" : "problems"}`
-                : unhealthy > 0
-                  ? "Platform healthy, some resources are not"
-                  : "Control plane healthy"}
-            </h2>
-            <p className="sub">
-              {problems > 0
-                ? "Start below with platform health: a broken package or definition is usually the cause of what follows."
-                : unhealthy > 0
-                  ? `Every package and definition is working. ${unhealthy.toLocaleString()} resources report a problem of their own.`
-                  : `Every package and definition is working, and all ${total.toLocaleString()} resources are ready.`}
-            </p>
-          </div>
-        </div>
-        {total > 0 && (
-          <>
-            <div className="split-bar" role="img" aria-label={`${healthy} healthy, ${unhealthy} unhealthy, ${other} other, of ${total} resources`}>
-              {healthy > 0 && <Link to={listPath("state:healthy")} className="healthy" style={{ flex: `${healthy} 0 0` }} title={`${healthy.toLocaleString()} healthy`}>{pct(healthy)}</Link>}
-              {unhealthy > 0 && <Link to={listPath("state:unhealthy")} className="unhealthy" style={{ flex: `${unhealthy} 0 auto` }} title={`${unhealthy.toLocaleString()} unhealthy`}>{pct(unhealthy)}</Link>}
-              {other > 0 && <Link to={listPath("-state:healthy -state:unhealthy")} className="other" style={{ flex: `${other} 0 auto` }} title={`${other.toLocaleString()} deleting or of unknown state`}>{pct(other)}</Link>}
-            </div>
-            <div className="legend">
-              <span><i style={{ background: "var(--c-ok)" }} /><b>{healthy.toLocaleString()}</b> healthy</span>
-              {unhealthy > 0 && <span><i style={{ background: "var(--c-bad)" }} /><b>{unhealthy.toLocaleString()}</b> unhealthy</span>}
-              {other > 0 && <span><i style={{ background: "var(--c-warn)" }} /><b>{other.toLocaleString()}</b> deleting or unknown</span>}
-              <span>of <b>{total.toLocaleString()}</b> resources Crossplane manages or is made of</span>
-            </div>
-          </>
-        )}
-      </div>
+      <Hero
+        tone={tone}
+        title={problems > 0 ? `${problems} platform ${problems === 1 ? "problem" : "problems"}` : unhealthy > 0 ? "Platform healthy, some resources are not" : "Control plane healthy"}
+        sub={
+          problems > 0
+            ? "Start below with platform health: a broken package or definition is usually the cause of what follows."
+            : unhealthy > 0
+              ? `Every package and definition is working. ${unhealthy.toLocaleString()} resources report a problem of their own.`
+              : `Every package and definition is working, and all ${total.toLocaleString()} resources are ready.`
+        }
+      >
+        <SplitBar healthy={healthy} unhealthy={unhealthy} other={other} noun="resources Crossplane manages or is made of" />
+      </Hero>
 
       <div className="tiles">
-        <Tile label="Managed resources" line={line("Managed resources")} />
-        <Tile label="Composites" line={line("Composites")} />
-        <Tile label="Claims" line={line("Claims")} />
+        {(["Managed resources", "Composites", "Claims"] as const).map((l) => {
+          const x = line(l);
+          return x ? <Tile key={l} label={l} c={x} to={listPath(x.unready ? `${x.query} -state:healthy` : x.query)} /> : null;
+        })}
         {packages.length > 0 && (
-          <Link to="/packages" className="tile">
-            <span className="label">Packages</span>
-            <span className="value">{packages.length}</span>
-            <Bar total={packages.length} bad={packages.filter((p) => p.state !== "healthy").length} />
-            <Foot c={{ total: packages.length, unready: packages.filter((p) => p.state !== "healthy").length }} word="not healthy" good="all healthy" />
-          </Link>
+          <Tile label="Packages" c={{ total: packages.length, unready: packages.filter((p) => p.state !== "healthy").length }} to="/packages" word="not healthy" good="all healthy" />
         )}
       </div>
 
@@ -152,29 +124,6 @@ export function Overview() {
         <Inventory lines={data.platform} />
       </Section>
     </div>
-  );
-}
-
-function Foot({ c, word = "not ready", good = "all ready" }: { c: Count; word?: string; good?: string }) {
-  if (c.total === 0) return <span className="foot">none</span>;
-  if (c.unready === 0) return <span className="foot">{good}</span>;
-  return (
-    <span className="foot">
-      <b>{c.unready.toLocaleString()} {word}</b> · {((c.unready / c.total) * 100).toFixed(c.unready / c.total < 0.1 ? 1 : 0)}%
-    </span>
-  );
-}
-
-// Tile is one headline number with how it splits into ready and not.
-function Tile({ label, line }: { label: string; line?: OverviewLine }) {
-  if (!line) return null;
-  return (
-    <Link to={listPath(line.unready ? `${line.query} -state:healthy` : line.query)} className="tile" title={line.unready ? "List those not ready" : "List them"}>
-      <span className="label">{label}</span>
-      <span className="value">{line.total.toLocaleString()}</span>
-      <Bar total={line.total} bad={line.unready} />
-      <Foot c={line} />
-    </Link>
   );
 }
 
