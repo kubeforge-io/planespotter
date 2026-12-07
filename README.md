@@ -20,7 +20,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 | Page | What it shows |
 | --- | --- |
 | Overview | How much of the cluster is ready, platform problems first, health by provider, API and namespace, the most common errors |
-| Resources | Every Crossplane resource with its health. Filter with `kind:`, `namespace:`, `state:`, `role:`, `provider:`, `providerconfig:`, `composition:` or plain text |
+| Resources | Every Crossplane resource with its health. Filter with `kind:`, `group:`, `ns:`, `name:`, `state:`, `role:`, `provider:`, `providerconfig:`, `composition:`, `error:`, `label:` or plain text |
 | APIs | Every CompositeResourceDefinition, the compositions behind it, and how many composites and claims use it |
 | Packages | Providers, functions and configurations, with the kinds and resources each provider answers for |
 | Errors | Failing resources grouped by what they report |
@@ -122,7 +122,6 @@ The first sync takes about 20 seconds per 50,000 resources; the pod is not ready
 | Never reads Secrets | Secrets are refused in code whatever RBAC allows, the chart rejects a rule that names them, and `crossplane-view` grants nothing on them |
 | No write with one replica | A single replica writes nothing at all |
 | One write with several | A Lease in its own namespace, by name, so the replicas agree which of them watches the cluster |
-| Asks the API server what it may read | One SelfSubjectAccessReview per kind, which changes nothing |
 
 The reasoning is in [ADR-0013](docs/design/adr/0013-read-only-guarantee.md).
 
