@@ -12,19 +12,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # Not actions/checkout: this repository uses SHA-256 object names,
-      # which that action cannot fetch by commit.
-      - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-          REF: ${{ github.head_ref || github.ref_name }}
-        run: git clone --depth 1 --branch "$REF" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: make build
@@ -33,14 +27,8 @@ jobs:
   chart:
     runs-on: ubuntu-latest
     steps:
-      # Not actions/checkout: this repository uses SHA-256 object names,
-      # which that action cannot fetch by commit.
-      - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-          REF: ${{ github.head_ref || github.ref_name }}
-        run: git clone --depth 1 --branch "$REF" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
       - run: helm lint charts/planespotter
       - name: A default install grants read verbs only
         run: |
@@ -60,14 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [test, chart]
     steps:
-      # Not actions/checkout: this repository uses SHA-256 object names,
-      # which that action cannot fetch by commit.
-      - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-          REF: ${{ github.head_ref || github.ref_name }}
-        run: git clone --depth 1 --branch "$REF" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
       - uses: helm/kind-action@v1
         with:
           cluster_name: planespotter

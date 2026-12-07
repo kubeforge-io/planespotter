@@ -1,6 +1,6 @@
 module github.com/kubeforge-io/planespotter/hack
 
-go 1.26.0
+go 1.27.4
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.33.2
