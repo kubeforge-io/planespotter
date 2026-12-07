@@ -2,17 +2,21 @@ package semantics
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
 
-func project(t *testing.T, doc string) *Obj {
+func project(t *testing.T, doc string) *Obj { t.Helper(); return projectAs(t, "", doc) }
+
+func projectAs(t *testing.T, role, doc string) *Obj {
 	t.Helper()
 	var s Slim
-	if err := json.Unmarshal([]byte(doc), &s); err != nil {
+	var mismatch *json.UnmarshalTypeError
+	if err := json.Unmarshal([]byte(doc), &s); err != nil && !errors.As(err, &mismatch) {
 		t.Fatal(err)
 	}
-	return Project(&s, NewInterner())
+	return Project(&s, "", role, NewInterner())
 }
 
 func TestV2Composite(t *testing.T) {
@@ -102,5 +106,46 @@ func TestNormalizeGroupsTheSameFailure(t *testing.T) {
 	}
 	if !strings.Contains(a, "status 403") {
 		t.Errorf("the status code is part of the failure: %s", a)
+	}
+}
+
+func TestCrossplaneKinds(t *testing.T) {
+	p := projectAs(t, RoleCore, `{"apiVersion":"pkg.crossplane.io/v1","kind":"Provider","metadata":{"name":"provider-azure-storage","uid":"p"},
+	 "spec":{"package":"xpkg.upbound.io/upbound/provider-azure-storage:v2.1.0"},
+	 "status":{"currentRevision":"provider-azure-storage-abc","conditions":[{"type":"Installed","status":"True"},{"type":"Healthy","status":"False","message":"post establish runtime hook failed"}]}}`)
+	if p.Core.Package != "xpkg.upbound.io/upbound/provider-azure-storage:v2.1.0" || p.Core.CurrentRevision != "provider-azure-storage-abc" || p.State != Unhealthy {
+		t.Errorf("provider = %+v, state %v", p.Core, p.State)
+	}
+	x := projectAs(t, RoleCore, `{"kind":"CompositeResourceDefinition","metadata":{"name":"xapps.example.org","uid":"x",
+	   "ownerReferences":[{"kind":"Configuration","name":"platform","uid":"c"}]},
+	 "spec":{"group":"example.org","scope":"Namespaced","names":{"kind":"XApp"},"claimNames":{"kind":"App"},
+	   "versions":[{"name":"v1alpha1","served":false},{"name":"v1","served":true}]}}`)
+	if c := x.Core; c.Group != "example.org" || c.XRKind != "XApp" || c.ClaimKind != "App" || c.Scope != "Namespaced" ||
+		len(c.Versions) != 1 || c.Owners[0].Kind != "Configuration" || c.Owners[0].Name != "platform" {
+		t.Errorf("xrd = %+v", c)
+	}
+	c := projectAs(t, RoleCore, `{"kind":"Composition","metadata":{"name":"app","uid":"k"},
+	 "spec":{"compositeTypeRef":{"apiVersion":"example.org/v1","kind":"XApp"},"mode":"Pipeline",
+	   "pipeline":[{"step":"render","functionRef":{"name":"function-kcl"}},{"step":"ready","functionRef":{"name":"function-auto-ready"}}]}}`)
+	if c.Core.For.Kind != "XApp" || len(c.Core.Functions) != 2 || c.Core.Functions[1].Function != "function-auto-ready" {
+		t.Errorf("composition = %+v", c.Core)
+	}
+	u := projectAs(t, RoleCore, `{"kind":"ClusterUsage","metadata":{"name":"u","uid":"u"},
+	 "spec":{"reason":"the release needs its cluster","of":{"apiVersion":"eks.aws.upbound.io/v1beta1","kind":"Cluster","resourceRef":{"name":"c1"}},
+	   "by":{"apiVersion":"helm.crossplane.io/v1beta1","kind":"Release","resourceRef":{"name":"r1"}}}}`)
+	if u.Core.Of.Name != "c1" || u.Core.By.Kind != "Release" || u.Core.Reason == "" {
+		t.Errorf("usage = %+v", u.Core)
+	}
+}
+
+// A composite's own spec fields can share a name with a field read for
+// Crossplane's kinds, with another type. That must not cost the object.
+func TestUserFieldsThatLookLikeOurs(t *testing.T) {
+	o := projectAs(t, RoleComposite, `{"apiVersion":"example.org/v1","kind":"XApp","metadata":{"name":"a","uid":"u"},
+	 "spec":{"image":{"repository":"nginx","tag":"1"},"versions":"1.2","scope":3,"mode":["a"],"package":{"x":1},
+	   "crossplane":{"compositionRef":{"name":"app"},"resourceRefs":[{"apiVersion":"v1","kind":"ConfigMap","name":"cm"}]}},
+	 "status":{"conditions":[{"type":"Ready","status":"True"}]}}`)
+	if o.Core != nil || o.Composition != "app" || len(o.Refs) != 1 || o.State != Healthy {
+		t.Errorf("composite = %+v", o)
 	}
 }

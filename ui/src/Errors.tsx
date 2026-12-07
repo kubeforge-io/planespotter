@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getErrors, type ErrorCluster } from "./api";
+import { getErrors, listPath, type ErrorCluster } from "./api";
 import { useRevision } from "./live";
 import { Link } from "./router";
 
@@ -45,7 +45,7 @@ export function Errors() {
             {data.clusters.map((c) => (
               <tr key={c.id}>
                 <td className="num">
-                  <Link to={`/?q=error:${c.id}`}>{c.count.toLocaleString()}</Link>
+                  <Link to={listPath(`error:${c.id}`)}>{c.count.toLocaleString()}</Link>
                 </td>
                 <td className="wrap">{c.message}</td>
                 <td className="wrap dim">

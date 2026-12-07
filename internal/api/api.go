@@ -26,7 +26,9 @@ type Info struct {
 }
 
 // New returns the handler for everything Planespotter serves.
-func New(ix *index.Index, ui fs.FS, info Info) http.Handler {
+// c reads full objects and events on request; it may be nil, and then those
+// views say they are unavailable.
+func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -41,6 +43,11 @@ func New(ix *index.Index, ui fs.FS, info Info) http.Handler {
 	mux.HandleFunc("/api/v1/objects", func(w http.ResponseWriter, r *http.Request) { objects(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/yaml", func(w http.ResponseWriter, r *http.Request) { rawYAML(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/events", func(w http.ResponseWriter, r *http.Request) { events(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) { overview(ix, w, r) })
+	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) { packages(ix, w, r) })
+	mux.HandleFunc("/api/v1/apis", func(w http.ResponseWriter, r *http.Request) { apis(ix, w, r) })
 	mux.HandleFunc("/api/v1/errors", func(w http.ResponseWriter, r *http.Request) { errorClusters(ix, w, r) })
 	mux.HandleFunc("/api/v1/stream", func(w http.ResponseWriter, r *http.Request) { stream(ix, w, r) })
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

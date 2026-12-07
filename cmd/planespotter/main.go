@@ -87,7 +87,7 @@ func local(args []string) error {
 	ix := index.New()
 	go ingest.New(client, ix, log, ingest.Options{}).Run(ctx)
 	log.Info("serving", "url", "http://"+ln.Addr().String(), "cluster", cluster, "version", version)
-	return run(ctx, ln, api.New(ix, ui.Files(), api.Info{Version: version, Cluster: cluster}))
+	return run(ctx, ln, api.New(ix, client, ui.Files(), api.Info{Version: version, Cluster: cluster}))
 }
 
 // serve runs in a pod. With --leader-elect, replicas share one set of
@@ -123,7 +123,7 @@ func serve(args []string) error {
 	defer stop()
 
 	ix := index.New()
-	app := api.New(ix, ui.Files(), api.Info{Version: version, Cluster: *cluster})
+	app := api.New(ix, client, ui.Files(), api.Info{Version: version, Cluster: *cluster})
 	ingester := ingest.New(client, ix, log, ingest.Options{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })

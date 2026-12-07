@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
+import { listPath } from "./api";
 import { age } from "./List";
+import { CountLink, ObjectLink } from "./parts";
+import { Events, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
 
@@ -13,6 +16,7 @@ export function Detail({ uid }: { uid: string }) {
   const [onlyUnready, setOnlyUnready] = useState<boolean | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState(0);
+  const [tab, setTab] = useState<"" | "composition" | "yaml" | "events">("");
 
   const rev = useRevision();
   useEffect(() => {
@@ -44,11 +48,14 @@ export function Detail({ uid }: { uid: string }) {
       return n;
     });
   const sel = nodes[selected] ?? root;
+  // A composite opens on what it composes; anything else on its YAML.
+  const hasTree = nodes.length > 1;
+  const shown = tab || (hasTree ? "composition" : "yaml");
 
   return (
     <div className="detail">
       <nav className="crumbs">
-        <Link to="/">All resources</Link>
+        <Link to="/resources">All resources</Link>
         {[...obj.ancestors].reverse().map((a) => (
           <span key={a.uid}>
             {" / "}
@@ -72,11 +79,20 @@ export function Detail({ uid }: { uid: string }) {
         {obj.revision && <Fact k="Revision" v={obj.revision} />}
         {obj.providerConfig && <Fact k="Provider config" v={obj.providerConfig} />}
         {obj.externalName && <Fact k="External name" v={obj.externalName} />}
-        {obj.paused && <Fact k="Paused" v="yes" />}
+        {obj.package && <Fact k="Package" v={obj.package} />}
+        {obj.paused && <Fact k="Paused" v="yes, Crossplane is not reconciling it" />}
       </dl>
       <Conditions list={obj.conditions} />
+      <Related obj={obj} />
 
-      {nodes.length > 1 && (
+      <div className="pagetabs tabs">
+        {hasTree && <button className={shown === "composition" ? "on" : ""} onClick={() => setTab("composition")}>Composed resources</button>}
+        <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}>YAML</button>
+        <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
+      </div>
+      {shown === "yaml" && <Yaml uid={uid} resourceVersion={obj.resourceVersion} />}
+      {shown === "events" && <Events uid={uid} resourceVersion={obj.resourceVersion} />}
+      {shown === "composition" && (
         <section className="tree">
           <div className="toolbar">
             <strong>
@@ -111,7 +127,7 @@ export function Detail({ uid }: { uid: string }) {
               <p className="name">{sel.namespace ? `${sel.namespace}/` : ""}{sel.name}</p>
               <p className="dim">{sel.apiVersion}</p>
               {sel.summary && <p className="summary">{sel.summary}</p>}
-              {sel.error && <p><Link to={`/?q=error:${sel.error}`}>Every resource failing this way</Link></p>}
+              {sel.error && <p><Link to={listPath(`error:${sel.error}`)}>Every resource failing this way</Link></p>}
               {sel.conditions && <Conditions list={sel.conditions} compact />}
               {sel.descendants > 0 && (
                 <p className="dim">{sel.unready} of {sel.descendants} below it not ready</p>
@@ -265,5 +281,33 @@ function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProp
         })}
       </tbody>
     </table>
+  );
+}
+
+// Related places the object in Crossplane's model: what defines it, what
+// it was made from, what it depends on, what depends on it.
+function Related({ obj }: { obj: ObjectDetail }) {
+  if (obj.related.length === 0 && obj.links.length === 0) return null;
+  return (
+    <section className="related">
+      <table className="auto">
+        <tbody>
+          {obj.related.map((r, i) => (
+            <tr key={`r${i}`}>
+              <th>{r.label}</th>
+              <td>{r.object ? <ObjectLink o={r.object} /> : <span className="name">{r.text}</span>}</td>
+              <td className="dim">{r.note}</td>
+            </tr>
+          ))}
+          {obj.links.map((l) => (
+            <tr key={l.label}>
+              <th>{l.label}</th>
+              <td><CountLink c={l} q={l.query} /></td>
+              <td />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

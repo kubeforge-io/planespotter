@@ -24,6 +24,9 @@ rbac:
   # installed later. It grants nothing on Secrets. Set to "" if you run
   # Crossplane without its RBAC manager, and grant access with extraRules.
   crossplaneViewRole: crossplane-view
+  # Read Events, for the Events tab of a resource. Without it the tab says
+  # that events cannot be read, and everything else works.
+  events: true
   # Further read access, for kinds your composites compose that are not
   # Crossplane's. Only get, list and watch are accepted, and never on Secrets.
   # extraRules:

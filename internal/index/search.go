@@ -9,7 +9,7 @@ import (
 
 // indexedKeys are the filter keys answered from bitsets. Every object has
 // one value for each.
-var indexedKeys = []string{"state", "role", "kind", "ns", "group", "ready", "synced", "error"}
+var indexedKeys = []string{"state", "role", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
 
 // sparse is the result size up to which rows are sorted rather than read
 // from the ordered index.
@@ -183,7 +183,7 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 		}
 		res.Facets[f] = counts
 	}
-	if res.Total == 0 {
+	if res.Total == 0 || limit <= 0 {
 		return res
 	}
 	// A small result is sorted directly. Walking the ordered index for it
@@ -273,3 +273,33 @@ func (ix *Index) Errors(limit int) ([]ErrorCluster, int) {
 
 // Revision changes whenever anything in the index does.
 func (ix *Index) Revision() uint64 { return ix.rev.Load() }
+
+// Count returns how many objects match, and how many of those are not healthy.
+func (ix *Index) Count(q query.Query) (total, unready int) {
+	res := ix.Query(q, nil, 0)
+	return res.Total, res.Total - res.Facets["state"]["healthy"]
+}
+
+// Find resolves a reference made by from, the way a tree does.
+func (ix *Index) Find(from *semantics.Obj, r semantics.Ref) (*semantics.Obj, bool) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	o := ix.resolve(from, r)
+	return o, o != nil
+}
+
+// Select returns up to limit matching objects, in list order.
+func (ix *Index) Select(q query.Query, limit int) []*semantics.Obj {
+	return ix.Query(q, nil, limit).Rows
+}
+
+// KindByID returns one catalog entry.
+func (ix *Index) KindByID(id string) (Kind, bool) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	e, ok := ix.kinds[id]
+	if !ok {
+		return Kind{}, false
+	}
+	return e.Kind, true
+}

@@ -32,11 +32,16 @@ func health(o *Obj) (State, string) {
 			state = Healthy
 		}
 	}
-	// A composed kind that is not Crossplane's, such as a ConfigMap, reports
-	// none of these conditions. That it exists is all there is to know, so
-	// it is not counted as a problem.
-	if state == Unknown && o.Role == RoleComposed && o.Cond("Ready") == nil {
-		return Healthy, ""
+	// Some objects report no conditions at all, and never will: a ConfigMap
+	// a composite composes, a Composition, a ProviderConfig. That they exist
+	// is all there is to know, so they are not counted as problems. A
+	// managed resource, composite or claim without conditions is different:
+	// nothing has reconciled it yet.
+	if state == Unknown && len(o.Conditions) == 0 {
+		switch o.Role {
+		case RoleComposed, RoleCore, RoleProvider:
+			return Healthy, ""
+		}
 	}
 	return state, ""
 }

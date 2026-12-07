@@ -23,7 +23,7 @@ func server(t *testing.T) *httptest.Server {
 	ix.EndSync("g/buckets")
 	ix.SetDiscovered()
 	ui := fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}
-	s := httptest.NewServer(New(ix, ui, Info{Version: "test"}))
+	s := httptest.NewServer(New(ix, nil, ui, Info{Version: "test"}))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -116,7 +116,7 @@ func TestObjectAndTree(t *testing.T) {
 		Conditions: []semantics.Cond{{Type: "Ready", Status: 0, Reason: "Unavailable"}}})
 	ix.EndSync("x/xapps")
 	ix.EndSync("g/buckets")
-	s := httptest.NewServer(New(ix, fstest.MapFS{}, Info{}))
+	s := httptest.NewServer(New(ix, nil, fstest.MapFS{}, Info{}))
 	defer s.Close()
 
 	var tree struct {
@@ -161,7 +161,7 @@ func TestObjectAndTree(t *testing.T) {
 func TestStreamAnnouncesChanges(t *testing.T) {
 	ix := index.New()
 	ix.SetKind(index.Kind{ID: "k"})
-	s := httptest.NewServer(New(ix, fstest.MapFS{}, Info{}))
+	s := httptest.NewServer(New(ix, nil, fstest.MapFS{}, Info{}))
 	defer s.Close()
 	resp, err := http.Get(s.URL + "/api/v1/stream")
 	if err != nil {

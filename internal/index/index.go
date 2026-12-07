@@ -26,16 +26,19 @@ const (
 
 // Kind is one entry in the kind catalog.
 type Kind struct {
-	ID         string    `json:"id"` // group/resource
-	Group      string    `json:"group"`
-	Version    string    `json:"version"`
-	Kind       string    `json:"kind"`
-	Resource   string    `json:"resource"`
-	Namespaced bool      `json:"namespaced"`
-	Role       string    `json:"role"`
-	State      KindState `json:"state"`
-	Error      string    `json:"error,omitempty"`
-	Objects    int       `json:"objects"`
+	ID         string `json:"id"` // group/resource
+	Group      string `json:"group"`
+	Version    string `json:"version"`
+	Kind       string `json:"kind"`
+	Resource   string `json:"resource"`
+	Namespaced bool   `json:"namespaced"`
+	Role       string `json:"role"`
+	// Package is the provider, function or configuration that installed
+	// the kind, when its definition says so.
+	Package string    `json:"package,omitempty"`
+	State   KindState `json:"state"`
+	Error   string    `json:"error,omitempty"`
+	Objects int       `json:"objects"`
 }
 
 type kindEntry struct {

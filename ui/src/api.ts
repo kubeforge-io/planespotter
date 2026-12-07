@@ -62,6 +62,10 @@ export interface ObjectDetail extends Row {
   composition?: string;
   revision?: string;
   ancestors: Row[];
+  related: Relation[];
+  links: ListLink[];
+  resourceVersion: string;
+  package?: string;
 }
 
 export type NodeState = Row["state"] | "missing" | "untracked";
@@ -96,3 +100,83 @@ export interface ErrorCluster {
 
 export const getErrors = (signal?: AbortSignal) =>
   get<{ clusters: ErrorCluster[]; total: number }>("/api/v1/errors", signal);
+
+export interface Relation {
+  label: string;
+  object?: Row;
+  text?: string;
+  note?: string;
+}
+
+export interface ListLink {
+  label: string;
+  query: string;
+  total: number;
+  unready: number;
+}
+
+export interface Count {
+  total: number;
+  unready: number;
+}
+
+export interface RawObject {
+  yaml: string;
+  resourceVersion: string;
+  hidden: string[] | null;
+  command: string;
+}
+
+export interface KubeEvent {
+  type: string;
+  reason: string;
+  message: string;
+  count: number;
+  last: number;
+  source?: string;
+}
+
+export interface Package extends Row {
+  image: string;
+  revision?: string;
+  installed: string;
+  healthy: string;
+  kinds: number;
+  managed: Count;
+  compositions: number;
+}
+
+export interface ApiDef extends Row {
+  group: string;
+  xrKind: string;
+  claimKind?: string;
+  scope?: string;
+  versions: string[] | null;
+  established: string;
+  compositions: Row[];
+  composites: Count;
+  claims: Count;
+  installedBy?: string;
+}
+
+export interface OverviewLine extends Count {
+  label: string;
+  query: string;
+}
+
+export interface Overview {
+  platform: OverviewLine[];
+  workload: OverviewLine[];
+  errors: ErrorCluster[];
+  errorTotal: number;
+  unreadable: { id: string; kind: string; group: string; state: string; error?: string }[] | null;
+}
+
+const enc = encodeURIComponent;
+export const getYAML = (uid: string, signal?: AbortSignal) => get<RawObject>(`/api/v1/objects/${enc(uid)}/yaml`, signal);
+export const getEvents = (uid: string, signal?: AbortSignal) =>
+  get<{ events: KubeEvent[]; unavailable?: string }>(`/api/v1/objects/${enc(uid)}/events`, signal);
+export const getPackages = (signal?: AbortSignal) => get<{ packages: Package[] }>("/api/v1/packages", signal);
+export const getApis = (signal?: AbortSignal) => get<{ apis: ApiDef[] }>("/api/v1/apis", signal);
+export const getOverview = (signal?: AbortSignal) => get<Overview>("/api/v1/overview", signal);
+export const listPath = (q: string) => `/resources?q=${enc(q)}`;

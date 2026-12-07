@@ -90,6 +90,11 @@ type Obj struct {
 	ErrorText string
 	ErrorID   string
 
+	// Core is set for Crossplane's own kinds only.
+	Core *Core
+	// Provider is the package that installed this object's kind, if known.
+	Provider string
+
 	// Slot is the index's handle for the object. Nothing else reads it.
 	Slot uint32
 }
@@ -131,11 +136,15 @@ type Slim struct {
 		Annotations       map[string]string `json:"annotations"`
 		Finalizers        []string          `json:"finalizers"`
 		OwnerReferences   []struct {
+			Kind       string `json:"kind"`
+			Name       string `json:"name"`
 			UID        string `json:"uid"`
 			Controller bool   `json:"controller"`
 		} `json:"ownerReferences"`
 	} `json:"metadata"`
 	Spec struct {
+		// Read for Crossplane's own kinds only.
+		coreSpec
 		// v1 composites keep these at the top of spec.
 		ResourceRefs           []Ref    `json:"resourceRefs"`
 		ClaimRef               *Ref     `json:"claimRef"`
@@ -153,7 +162,8 @@ type Slim struct {
 		} `json:"crossplane"`
 	} `json:"spec"`
 	Status struct {
-		ObservedGeneration int64 `json:"observedGeneration"`
+		ObservedGeneration int64  `json:"observedGeneration"`
+		CurrentRevision    string `json:"currentRevision"`
 		Conditions         []struct {
 			Type               string `json:"type"`
 			Status             string `json:"status"`
@@ -178,9 +188,10 @@ const (
 // Project reduces a decoded object to its projection. Strings are copied, so
 // the projection does not keep the decode buffer alive, and values that
 // repeat across objects are shared through in.
-func Project(s *Slim, in *Interner) *Obj {
+func Project(s *Slim, kindID, role string, in *Interner) *Obj {
 	m := &s.Metadata
 	o := &Obj{
+		KindID: kindID, Role: role,
 		UID: strings.Clone(m.UID), APIVersion: in.S(s.APIVersion), Kind: in.S(s.Kind),
 		Namespace: in.S(m.Namespace), Name: strings.Clone(m.Name), ResourceVersion: strings.Clone(m.ResourceVersion),
 		Generation: m.Generation, ObservedGeneration: s.Status.ObservedGeneration, Created: unix(m.CreationTimestamp),
@@ -242,6 +253,9 @@ func Project(s *Slim, in *Interner) *Obj {
 				Message: strings.Clone(msg), LastTransition: unix(c.LastTransitionTime)}
 		}
 	}
+	if role == RoleCore {
+		o.Core = projectCore(s, in)
+	}
 	o.derive(in)
 	return o
 }
@@ -259,6 +273,9 @@ func condStatus(s string) int8 {
 	}
 	return -1
 }
+
+// Unix parses a Kubernetes timestamp; zero means none or unreadable.
+func Unix(s string) int64 { return unix(s) }
 
 func unix(s string) int64 {
 	if s == "" {

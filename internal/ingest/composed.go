@@ -85,7 +85,7 @@ func (g *Ingester) followKind(ctx context.Context, k gvk) {
 		}
 		kind := index.Kind{ID: group + "/" + r.Name, Group: group, Version: version, Kind: r.Kind, Resource: r.Name,
 			Namespaced: r.Namespaced, Role: semantics.RoleComposed}
-		g.start(ctx, "composed:"+kind.ID, kind, path+"/"+r.Name, compositeLabel)
+		g.start(ctx, "composed:"+kind.ID, kind, path+"/"+r.Name, compositeLabel, "")
 		return
 	}
 }

@@ -6,7 +6,14 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter w
 
 ## Status
 
-**Early.** The first slice works: run it on your machine against a kubeconfig and get a filterable list of every Crossplane resource with its health, and for any claim or composite a graph of what it composes with the resources that are not ready marked. An errors page groups failing resources by what they report, and every page follows the cluster live. 
+**Early.** It runs on your machine against a kubeconfig or in a cluster from the Helm chart, and follows the cluster live.
+
+- **Overview:** the platform (providers, functions, configurations, definitions, compositions, provider configs) and the workload (claims, composites, managed resources), each with how many are not ready, and the most common errors.
+- **Resources:** a filterable list of every Crossplane resource with its health. Filters include `kind:`, `namespace:`, `state:`, `provider:`, `providerconfig:` and `composition:`.
+- **APIs:** every CompositeResourceDefinition with the compositions that implement it and how many composites and claims exist.
+- **Packages:** providers, functions and configurations, with the kinds and resources each provider is responsible for.
+- **Any object's page:** conditions, the objects it relates to in Crossplane's terms (definition, composition, pipeline functions, provider, provider config, usages that protect it, the package that installed it), its live YAML, and its events. Claims and composites add a graph of what they compose, with unready resources marked.
+- **Errors:** failing resources grouped by what they report.
 
 ```sh
 make build
@@ -28,7 +35,7 @@ helm install planespotter charts/planespotter -n planespotter --create-namespace
 kubectl -n planespotter port-forward svc/planespotter 8080:80
 ```
 
-- **Access:** the chart binds the ServiceAccount to Crossplane's own `crossplane-view` ClusterRole, which follows the providers and XRDs you install and grants nothing on Secrets. Kinds your composites compose that are not Crossplane's, such as ConfigMaps, are added with `rbac.extraRules`.
+- **Access:** the chart binds the ServiceAccount to Crossplane's own `crossplane-view` ClusterRole, which follows the providers and XRDs you install and grants nothing on Secrets. It also reads Events, for the Events tab (`rbac.events`). Kinds your composites compose that are not Crossplane's, such as ConfigMaps, are added with `rbac.extraRules`.
 - **Memory:** allow about 150Mi plus 2Ki per resource. The default limit of 512Mi covers 150,000.
 - **Replicas:** one by default, with no write to the cluster at all. With two or more, the replicas share one set of watches through a Lease in the release namespace.
 - **Authentication:** none yet. Do not expose it without something in front that has it.
@@ -39,6 +46,7 @@ kubectl -n planespotter port-forward svc/planespotter 8080:80
 | 2 | Resource page: conditions, graph and tree of what a claim or composite composes, unready resources highlighted | Done |
 | 3 | Helm chart: Deployment, read-only RBAC, Lease | Done; install tested only in CI |
 | 4 | Bitset-indexed lists, error clusters, live updates | Done |
+| 5 | Crossplane's own model: YAML and events for any object, relations, packages, APIs, usages, overview | Done |
 
 | Where | What |
 | --- | --- |

@@ -27,7 +27,7 @@ type Query struct {
 }
 
 // Keys are the filter keys the grammar accepts.
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "role", "error", "label", "text"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "role", "error", "composition", "providerconfig", "provider", "label", "text"}
 
 func knownKey(k string) bool {
 	for _, x := range Keys {
@@ -181,6 +181,12 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 		return o.Role, true
 	case "error":
 		return o.ErrorID, true
+	case "composition":
+		return o.Composition, true
+	case "providerconfig":
+		return o.ProviderConfig, true
+	case "provider":
+		return o.Provider, true
 	}
 	return "", false
 }

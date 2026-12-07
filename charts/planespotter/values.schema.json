@@ -9,6 +9,7 @@
       "properties": {
         "create": { "type": "boolean" },
         "crossplaneViewRole": { "type": "string" },
+        "events": { "type": "boolean" },
         "extraRules": {
           "type": "array",
           "items": {

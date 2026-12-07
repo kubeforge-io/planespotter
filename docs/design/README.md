@@ -16,7 +16,7 @@ This is the M0 deliverable from the project handoff: one decision record per con
 | [0006](adr/0006-graph-model-and-health.md) | Graph and health | Adjacency lists in memory with unhealthy-descendant counters. | Rollup update 0.03 µs against 157 µs in SQLite |
 | [0007](adr/0007-query-and-search.md) | Query and search | Roaring bitmap per field value, in memory. | p95 0.9 ms against 190 ms in SQLite |
 | [0008](adr/0008-live-updates.md) | Live updates | Server-Sent Events, numbered batches on a 250 ms tick, resync on reconnect. | Write-to-index p99 487 ms |
-| [0009](adr/0009-detail-view.md) | Detail view | Live GET, cached by UID and resource version. Secret block and redaction in the client wrapper. | Not benchmarked |
+| [0009](adr/0009-detail-view.md) | Detail view | Live GET per open, no cache. Secret block in the client wrapper; redaction rules not built. | Not benchmarked |
 | [0010](adr/0010-graph-rendering.md) | Graph rendering | Graph rooted at one composite; no whole-cluster map. Tree table by default, tidy-tree layout, large trees behind a warning. | Layout 2.2 ms against 1,209 ms |
 | [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Deployment with a Lease. Only the leader watches; standbys forward to it and take over after one sync. | Failover 2.4 s graceful, 17 s hard, at 5k objects |
 | [0012](adr/0012-local-mode.md) | Local mode | Same binary, `planespotter local`, loopback only, CGO-free. | Not benchmarked |

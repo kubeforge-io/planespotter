@@ -1,6 +1,6 @@
 # ADR-0009: Detail view
 
-Status: proposed, awaiting M0 review
+Status: built, with differences listed under "As built"
 
 ## Must hold
 
@@ -35,3 +35,12 @@ Storing full objects would put about 1 GiB of provider payload on disk at 50k ob
 ## Not measured
 
 Latency of a single GET was not benchmarked. It is one request for one object, and the API server serves it from its cache.
+
+## As built
+
+- **No cache.** Every open of the YAML tab is one live GET. What is shown is what the API server holds at that moment, with its `resourceVersion` beside it. The cache can be added if GET volume ever shows up on the API server; nothing so far suggests it will.
+- **Any indexed object has YAML,** not only managed resources: composites, claims, packages and their revisions, definitions, compositions, usages, provider configs, operations.
+- **Identity check.** The fetched object's UID must match the indexed one. An object deleted and recreated under the same name answers 404 instead of being shown as the old one.
+- **Left out of the view:** `metadata.managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation. The response lists what was left out, and the page says so.
+- **Events** are a second live GET, `/api/v1/events` filtered on the object's UID. Without permission to read events the tab says so and the rest of the page works.
+- **Not built:** per-GVK redaction rules, the option to show `managedFields`, and the revision diff. A custom resource that carries a credential inline in its spec is shown as it is; Secrets themselves remain unreadable.

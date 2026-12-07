@@ -11,6 +11,12 @@ rules:
   - apiGroups: ["apiextensions.k8s.io"]
     resources: ["customresourcedefinitions"]
     verbs: ["get", "list", "watch"]
+  {{- if .Values.rbac.events }}
+  # Events are what the Events tab of a resource shows.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
   {{- range .Values.rbac.extraRules }}
   {{- if or (has "secrets" .resources) (has "*" .resources) }}
   {{- fail "rbac.extraRules must name resources, and must not include secrets" }}

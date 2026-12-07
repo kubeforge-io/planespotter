@@ -1,9 +1,38 @@
 import { useEffect, useState } from "react";
 import { getStatus, type Status } from "./api";
+import { Apis } from "./Apis";
 import { Detail } from "./Detail";
 import { Errors } from "./Errors";
 import { List } from "./List";
+import { Overview } from "./Overview";
+import { Packages } from "./Packages";
 import { Link, usePath } from "./router";
+
+// The pages follow how Crossplane is layered: the platform's own health,
+// the APIs it offers, the packages behind them, then everything created.
+const NAV: [string, string][] = [
+  ["/", "Overview"],
+  ["/resources", "Resources"],
+  ["/apis", "APIs"],
+  ["/packages", "Packages"],
+  ["/errors", "Errors"],
+];
+
+function page(path: string, uid: string, status: Status | null) {
+  if (uid) return <Detail key={uid} uid={uid} />;
+  switch (path) {
+    case "/resources":
+      return <List status={status} />;
+    case "/apis":
+      return <Apis />;
+    case "/packages":
+      return <Packages />;
+    case "/errors":
+      return <Errors />;
+    default:
+      return <Overview />;
+  }
+}
 
 export function App() {
   const path = usePath();
@@ -31,12 +60,13 @@ export function App() {
         </h1>
         <span className="cluster">{status?.cluster}</span>
         <nav>
-          <Link to="/" className={path === "/" ? "on" : ""}>Resources</Link>
-          <Link to="/errors" className={path === "/errors" ? "on" : ""}>Errors</Link>
+          {NAV.map(([to, label]) => (
+            <Link key={to} to={to} className={path === to ? "on" : ""}>{label}</Link>
+          ))}
         </nav>
         <StatusBadge status={status} />
       </header>
-      {uid ? <Detail key={uid} uid={uid} /> : path === "/errors" ? <Errors /> : <List status={status} />}
+      {page(path, uid, status)}
     </div>
   );
 }

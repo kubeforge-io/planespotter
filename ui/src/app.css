@@ -121,3 +121,21 @@ table.errors td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.errors td { vertical-align: top; }
 table.errors th:first-child { text-align: right; }
 button.same { padding: 0 6px 0 0; font-size: 11px; }
+
+h3 { font-size: 13px; margin: 18px 0 2px; }
+section > p.dim { margin: 0 0 6px; }
+table.auto { table-layout: auto; width: auto; min-width: 420px; }
+table.auto td.num, table.auto th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.auto td.wrap { white-space: normal; overflow-wrap: anywhere; }
+.columns { display: flex; gap: 32px; flex-wrap: wrap; }
+a.pill { text-decoration: none; }
+.related table { border: 0; background: none; margin: 0 0 12px; }
+.related th, .related td { border: 0; padding: 2px 16px 2px 0; position: static; background: none; }
+.related th { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 400; color: var(--dim); }
+.pagetabs { margin: 12px 0 8px; border-bottom: 1px solid var(--line); }
+.pagetabs button { border-bottom: 0; }
+.yaml pre { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); overflow: auto;
+  max-height: calc(100vh - 120px); font: 12px/1.5 ui-monospace, monospace; tab-size: 2; }
+.yaml .k { color: var(--accent); }
+.yaml code { font: 12px ui-monospace, monospace; color: var(--dim); user-select: all; }
+table.events { width: 100%; }

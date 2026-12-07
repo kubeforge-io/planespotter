@@ -37,6 +37,11 @@ type detail struct {
 	Observed       int64             `json:"observedGeneration,omitempty"`
 	// Ancestors are what composes or claims this object, nearest first.
 	Ancestors []row `json:"ancestors"`
+	// Related and Links place the object in Crossplane's model.
+	Related         []relation `json:"related"`
+	Links           []link     `json:"links"`
+	ResourceVersion string     `json:"resourceVersion"`
+	Package         string     `json:"package,omitempty"`
 }
 
 func toRow(o *semantics.Obj) row {
@@ -68,6 +73,17 @@ func object(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		for _, l := range o.Labels {
 			d.Labels[l.K] = l.V
 		}
+	}
+	d.Related, d.Links = relate(ix, o)
+	d.ResourceVersion = o.ResourceVersion
+	if o.Core != nil {
+		d.Package = o.Core.Package
+	}
+	if d.Related == nil {
+		d.Related = []relation{}
+	}
+	if d.Links == nil {
+		d.Links = []link{}
 	}
 	for _, a := range ix.Ancestors(o.UID) {
 		d.Ancestors = append(d.Ancestors, toRow(a))

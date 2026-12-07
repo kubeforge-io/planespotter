@@ -164,7 +164,18 @@ func (f *follower[T, P]) getJSON(ctx context.Context, q url.Values, into any) er
 		return err
 	}
 	defer resp.Body.Close()
-	return json.NewDecoder(resp.Body).Decode(into)
+	return tolerant(json.NewDecoder(resp.Body).Decode(into))
+}
+
+// tolerant forgives a field that has another type than the one read. The
+// decoder has skipped that field and filled in the rest, which is what is
+// wanted: one odd object must not stop a kind from being followed.
+func tolerant(err error) error {
+	var mismatch *json.UnmarshalTypeError
+	if errors.As(err, &mismatch) {
+		return nil
+	}
+	return err
 }
 
 // watch reads one watch stream. With initial set it asks for a streaming
@@ -190,7 +201,7 @@ func (f *follower[T, P]) watch(ctx context.Context, rv string, initial bool) (st
 	dec := json.NewDecoder(resp.Body)
 	for {
 		var ev eventOf[T]
-		if err := dec.Decode(&ev); err != nil {
+		if err := tolerant(dec.Decode(&ev)); err != nil {
 			if initial {
 				// A streamed list that broke part-way cannot be resumed:
 				// resuming would miss whatever it had not sent yet.
