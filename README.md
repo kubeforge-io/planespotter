@@ -51,6 +51,7 @@ kubectl -n planespotter port-forward svc/planespotter 8080:80
 | Where | What |
 | --- | --- |
 | [docs/design](docs/design/README.md) | The design: one decision record per concern, backed by measurements at 50,000 objects |
+| [docs/design/ui.md](docs/design/ui.md) | How the pages are built: the three reviews behind them, and the rules of the design system |
 | [docs/design/measurements](docs/design/measurements/README.md) | The measurements and how to reproduce them |
 | [hack](hack/README.md) | The load generator and benchmark harness |
 

@@ -19,6 +19,7 @@ export interface Row {
   synced: string;
   summary?: string;
   created: number;
+  since?: number;
   paused?: boolean;
   error?: string;
 }
@@ -33,9 +34,12 @@ export interface Page {
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const resp = await fetch(path, { signal });
-  const body = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(body.error ?? `HTTP ${resp.status}`);
-  return body as T;
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new Error(body.error ?? `HTTP ${resp.status}`);
+  }
+  // A body cut short is a failure, not an empty answer.
+  return (await resp.json()) as T;
 }
 
 export const getStatus = (signal?: AbortSignal) => get<Status>("/api/v1/status", signal);
@@ -66,6 +70,9 @@ export interface ObjectDetail extends Row {
   links: ListLink[];
   resourceVersion: string;
   package?: string;
+  finalizers?: string[];
+  generation: number;
+  observedGeneration?: number;
 }
 
 export type NodeState = Row["state"] | "missing" | "untracked";

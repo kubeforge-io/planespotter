@@ -45,9 +45,16 @@ type detail struct {
 }
 
 func toRow(o *semantics.Obj) row {
-	return row{UID: o.UID, Role: o.Role, APIVersion: o.APIVersion, Kind: o.Kind,
+	r := row{UID: o.UID, Role: o.Role, APIVersion: o.APIVersion, Kind: o.Kind,
 		Namespace: o.Namespace, Name: o.Name, State: o.State.String(), Ready: tri(o.Cond("Ready")),
 		Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Paused: o.Paused, Error: o.ErrorID}
+	for _, t := range []string{"Ready", "Healthy", "Established", "Synced"} {
+		if c := o.Cond(t); c != nil {
+			r.Since = c.LastTransition
+			break
+		}
+	}
+	return r
 }
 
 func conditions(o *semantics.Obj) []condition {

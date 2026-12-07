@@ -1,5 +1,5 @@
 import { getApis } from "./api";
-import { Cond, CountLink, ObjectLink } from "./parts";
+import { Cond, Counts, ObjectLink, PageHead, Table } from "./parts";
 import { useLive } from "./useLive";
 
 // Apis lists what the platform offers: each definition with the kinds it
@@ -9,44 +9,47 @@ export function Apis() {
   if (error && !data) return <p className="error">{error}</p>;
   if (!data) return <p className="empty">Loading</p>;
   if (data.apis.length === 0) return <p className="empty">No composite resource definitions exist, or Planespotter may not read them.</p>;
+  const claims = data.apis.some((a) => a.claimKind);
   return (
-    <div className="detail">
-      <p className="count">{data.apis.length} APIs defined by composite resource definitions</p>
-      <table className="auto">
+    <div className="page">
+      <PageHead title="APIs" hint={`${data.apis.length} composite resource definitions: what this platform offers, what implements each, and how much of it exists`} />
+      <Table min={claims ? 1460 : 1140} cols={[170, 0, 124, 108, 164, ...(claims ? [150, 164] : []), 214, 130]}>
         <thead>
           <tr>
-            <th>Composite kind</th>
+            <th>Kind</th>
             <th>Group</th>
             <th>Scope</th>
             <th>Established</th>
             <th>Composites</th>
-            <th>Claim kind</th>
-            <th>Claims</th>
+            {claims && <th>Claim kind</th>}
+            {claims && <th>Claims</th>}
             <th>Compositions</th>
-            <th>From</th>
+            <th title="The configuration package that installed it">Installed by</th>
           </tr>
         </thead>
         <tbody>
           {data.apis.map((a) => (
             <tr key={a.uid}>
               <td><ObjectLink o={{ ...a, name: a.xrKind }} kind={false} /></td>
-              <td className="dim">{a.group} {a.versions?.join(", ")}</td>
+              <td title={`${a.group} ${a.versions?.join(", ") ?? ""}`}>
+                <span className="mono">{a.group}</span> <span className="dim">{a.versions?.join(", ")}</span>
+              </td>
               <td>{a.scope || "Cluster"}</td>
               <td><Cond v={a.established} /></td>
-              <td><CountLink c={a.composites} q={`kind:${a.xrKind} group:${a.group}`} /></td>
-              <td>{a.claimKind}</td>
-              <td>{a.claimKind && <CountLink c={a.claims} q={`kind:${a.claimKind} group:${a.group}`} />}</td>
-              <td>
-                {a.compositions.length === 0 && <span className="cond False">none</span>}
+              <td><Counts c={a.composites} q={`kind:${a.xrKind} group:${a.group}`} /></td>
+              {claims && <td title={a.claimKind}>{a.claimKind || <span className="none">–</span>}</td>}
+              {claims && <td>{a.claimKind ? <Counts c={a.claims} q={`kind:${a.claimKind} group:${a.group}`} /> : <span className="none">–</span>}</td>}
+              <td className={a.compositions.length > 1 ? "wrap" : ""}>
+                {a.compositions.length === 0 && <span className="bad" title="Nothing can be created from this definition until a composition exists for it">no composition</span>}
                 {a.compositions.map((c) => (
                   <div key={c.uid}><ObjectLink o={c} kind={false} /></div>
                 ))}
               </td>
-              <td className="dim">{a.installedBy}</td>
+              <td className="dim" title={a.installedBy}>{a.installedBy || <span className="none">–</span>}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }

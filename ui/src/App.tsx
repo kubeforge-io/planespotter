@@ -61,7 +61,7 @@ export function App() {
         <span className="cluster">{status?.cluster}</span>
         <nav>
           {NAV.map(([to, label]) => (
-            <Link key={to} to={to} className={path === to ? "on" : ""}>{label}</Link>
+            <Link key={to} to={to} className={path === to || (uid && to === "/resources") ? "on" : ""}>{label}</Link>
           ))}
         </nav>
         <StatusBadge status={status} />
@@ -71,17 +71,20 @@ export function App() {
   );
 }
 
+// StatusBadge says whether what the pages show is the whole cluster yet.
 function StatusBadge({ status }: { status: Status | null }) {
-  if (!status) return <span className="badge">connecting</span>;
+  if (!status) return <span className="sync"><i className="dot" />connecting</span>;
   const k = status.kinds;
   const done = (k.synced ?? 0) + (k.forbidden ?? 0) + (k.failed ?? 0);
-  const problems = [k.forbidden ? `${k.forbidden} forbidden` : "", k.failed ? `${k.failed} failing` : ""].filter(Boolean);
+  const problems = [k.forbidden ? `${k.forbidden} kinds forbidden` : "", k.failed ? `${k.failed} kinds failing` : ""].filter(Boolean);
+  const ready = status.state === "ready";
   return (
-    <span className={`badge ${status.state}`}>
-      {status.state === "ready"
-        ? `${status.objects.toLocaleString()} resources, ${status.kindTotal} kinds`
-        : `${status.state}: ${done}/${status.kindTotal} kinds, ${status.objects.toLocaleString()} resources`}
-      {problems.length > 0 && <em> ({problems.join(", ")})</em>}
+    <span className="sync" title={ready ? "Every kind is synced and followed live" : "Still reading the cluster; counts are incomplete"}>
+      <i className={`dot ${ready ? "healthy" : ""}`} />
+      {ready
+        ? `live · ${status.objects.toLocaleString()} resources · ${status.kindTotal} kinds`
+        : `${status.state} · ${done}/${status.kindTotal} kinds · ${status.objects.toLocaleString()} resources`}
+      {problems.length > 0 && <em> · {problems.join(", ")}</em>}
     </span>
   );
 }

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getObjects, type Page, type Row, type Status } from "./api";
 import { useRevision } from "./live";
+import { Ago, Cond, group, State, Table } from "./parts";
 import { Link } from "./router";
 
 const FACETS: { field: string; key: string; title: string }[] = [
@@ -29,15 +30,6 @@ function useQueryParam(): [string, (q: string) => void] {
   return [q, set];
 }
 
-export function age(created: number): string {
-  if (!created) return "";
-  const s = Math.max(0, Date.now() / 1000 - created);
-  if (s < 120) return `${Math.floor(s)}s`;
-  if (s < 7200) return `${Math.floor(s / 60)}m`;
-  if (s < 172800) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
-
 // term quotes a value when the query grammar needs it.
 const term = (key: string, value: string) => `${key}:${/[\s"]/.test(value) ? JSON.stringify(value) : value}`;
 
@@ -50,6 +42,18 @@ export function List(_: { status: Status | null }) {
   const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => setDraft(q), [q]);
+
+  // "/" reaches the filter from anywhere on the page, as in most consoles.
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, []);
 
   // Refetch on a new query and when the cluster changes, unless more pages
   // have been loaded: replacing those under the reader would lose their place.
@@ -95,9 +99,10 @@ export function List(_: { status: Status | null }) {
         }}
       >
         <input
+          ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Filter: state:unhealthy kind:Bucket ns:team-a -role:claim error:<id> name-substring"
+          placeholder="Filter by name, or kind:Bucket ns:team-a state:unhealthy provider:provider-aws composition:… -role:claim   ( / )"
           spellCheck={false}
           autoFocus
           aria-label="Filter"
@@ -111,7 +116,7 @@ export function List(_: { status: Status | null }) {
       </form>
       {error && <p className="error">{error}</p>}
       <div className="body">
-        <aside>
+        <aside className="facets">
           {FACETS.map((f) => (
             <Facet
               key={f.field}
@@ -127,7 +132,7 @@ export function List(_: { status: Status | null }) {
             {page ? `${page.total.toLocaleString()} resources` : "Loading"}
             {page && rows.length < page.total ? `, showing ${rows.length.toLocaleString()}` : ""}
           </p>
-          <table>
+          <Table min={980} cols={[112, "15%", "10%", "22%", 72, 62, 64, 0, 52]}>
             <thead>
               <tr>
                 <th>State</th>
@@ -136,37 +141,41 @@ export function List(_: { status: Status | null }) {
                 <th>Name</th>
                 <th>Synced</th>
                 <th>Ready</th>
+                <th title="How long its Ready condition has been what it is now">Since</th>
                 <th>Message</th>
-                <th>Age</th>
+                <th title="Time since it was created">Age</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.uid}>
-                  <td>
-                    <span className={`state ${r.state}`}>{r.state}</span>
-                    {r.paused && <span className="state paused">paused</span>}
+                  <td><State s={r.state} paused={r.paused} /></td>
+                  <td className="kind" title={`${r.kind}.${group(r.apiVersion)}`}>
+                    {r.kind}
+                    <span className="dim">{group(r.apiVersion)}</span>
                   </td>
-                  <td title={r.apiVersion}>{r.kind}</td>
-                  <td>{r.namespace}</td>
-                  <td className="name">
+                  <td title={r.namespace}>{r.namespace || <span className="none" title="Cluster-scoped">–</span>}</td>
+                  <td className="mono" title={r.name}>
                     <Link to={`/o/${r.uid}`}>{r.name}</Link>
                   </td>
-                  <td className={`cond ${r.synced}`}>{r.synced}</td>
-                  <td className={`cond ${r.ready}`}>{r.ready}</td>
+                  <td><Cond v={r.synced} /></td>
+                  <td><Cond v={r.ready} /></td>
+                  <td className="dim">{r.state === "healthy" ? "" : <Ago t={r.since} />}</td>
                   <td className="msg" title={r.summary}>
-                    {r.error && (
-                      <button className="quiet same" title="Show every resource failing this way" onClick={() => setQ(`error:${r.error}`)}>
-                        same error
-                      </button>
-                    )}
-                    {r.summary}
+                    <div className="msgcell">
+                      <span>{r.summary}</span>
+                      {r.error && (
+                        <button className="quiet" title="Show every resource failing this way" onClick={() => setQ(`error:${r.error}`)}>
+                          similar
+                        </button>
+                      )}
+                    </div>
                   </td>
-                  <td>{age(r.created)}</td>
+                  <td className="dim"><Ago t={r.created} /></td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
           {page && rows.length === 0 && <p className="empty">Nothing matches.</p>}
           {page?.nextCursor && (
             <button className="more" onClick={more} disabled={loadingMore}>
@@ -188,7 +197,7 @@ function Facet(props: { title: string; counts: Record<string, number>; active: (
   const visible = all ? entries : entries.slice(0, FACET_ROWS);
   return (
     <section>
-      <h2>{props.title}</h2>
+      <h3 className="label">{props.title}</h3>
       <ul>
         {visible.map(([v, n]) => (
           <li key={v}>

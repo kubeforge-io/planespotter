@@ -1,13 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
-import { getObject, getTree, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
+import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
-import { listPath } from "./api";
-import { age } from "./List";
-import { CountLink, ObjectLink } from "./parts";
+import { Ago, Cond, Copy, Counts, group, ObjectLink, roleName, State, Table } from "./parts";
 import { Events, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
 
+type Tab = "composition" | "yaml" | "events";
+
+// The open tab lives in the address, so a link to an object's YAML is a
+// link to its YAML.
+function useTab(): [Tab | "", (t: Tab) => void] {
+  const read = () => (new URLSearchParams(location.search).get("tab") ?? "") as Tab | "";
+  const [tab, setTab] = useState(read);
+  return [
+    tab,
+    (t) => {
+      const url = new URL(location.href);
+      url.searchParams.set("tab", t);
+      history.replaceState(null, "", url);
+      setTab(t);
+    },
+  ];
+}
+
+// An object's page reads top to bottom the way it is debugged: what it is
+// and whether it is well, why not, what it hangs together with in
+// Crossplane, and then the object itself.
 export function Detail({ uid }: { uid: string }) {
   const [obj, setObj] = useState<ObjectDetail | null>(null);
   const [tree, setTree] = useState<Tree | null>(null);
@@ -16,7 +35,7 @@ export function Detail({ uid }: { uid: string }) {
   const [onlyUnready, setOnlyUnready] = useState<boolean | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState(0);
-  const [tab, setTab] = useState<"" | "composition" | "yaml" | "events">("");
+  const [tab, setTab] = useTab();
 
   const rev = useRevision();
   useEffect(() => {
@@ -50,55 +69,82 @@ export function Detail({ uid }: { uid: string }) {
   const sel = nodes[selected] ?? root;
   // A composite opens on what it composes; anything else on its YAML.
   const hasTree = nodes.length > 1;
-  const shown = tab || (hasTree ? "composition" : "yaml");
+  const shown = tab === "composition" && !hasTree ? "yaml" : tab || (hasTree ? "composition" : "yaml");
+  const fullName = `${obj.namespace ? `${obj.namespace}/` : ""}${obj.name}`;
+  const stale = !!obj.observedGeneration && obj.observedGeneration < obj.generation;
 
   return (
-    <div className="detail">
+    <div className="page">
       <nav className="crumbs">
-        <Link to="/resources">All resources</Link>
+        <Link to="/resources">Resources</Link>
         {[...obj.ancestors].reverse().map((a) => (
           <span key={a.uid}>
-            {" / "}
-            <Link to={`/o/${a.uid}`}>
-              <span className={`dot ${a.state}`} />
-              {a.kind} {a.name}
-            </Link>
+            <span className="none">/ </span>
+            <ObjectLink o={a} />
           </span>
         ))}
+        <span className="none">/</span>
+        <span>{obj.kind}</span>
       </nav>
       <div className="title">
-        <span className={`state ${obj.state}`}>{obj.state}</span>
+        <State s={obj.state} paused={obj.paused} />
         <h2>
-          {obj.kind} <span className="name">{obj.namespace ? `${obj.namespace}/` : ""}{obj.name}</span>
+          {obj.kind} <span className="mono">{fullName}</span>
         </h2>
-        <span className="dim">{obj.apiVersion} · {obj.role} · {age(obj.created)} old</span>
+        <Copy text={obj.name} label="Copy name" />
       </div>
+      <p className="meta">
+        {roleName(obj.role)} · {group(obj.apiVersion)} · {obj.apiVersion.split("/").pop()}
+        {obj.namespace ? ` · namespace ${obj.namespace}` : " · cluster-scoped"} · created <Ago t={obj.created} suffix=" ago" />
+      </p>
       {error && <p className="error">{error}</p>}
-      <dl className="facts">
-        {obj.composition && <Fact k="Composition" v={obj.composition} />}
-        {obj.revision && <Fact k="Revision" v={obj.revision} />}
-        {obj.providerConfig && <Fact k="Provider config" v={obj.providerConfig} />}
-        {obj.externalName && <Fact k="External name" v={obj.externalName} />}
-        {obj.package && <Fact k="Package" v={obj.package} />}
-        {obj.paused && <Fact k="Paused" v="yes, Crossplane is not reconciling it" />}
-      </dl>
-      <Conditions list={obj.conditions} />
-      <Related obj={obj} />
 
-      <div className="pagetabs tabs">
-        {hasTree && <button className={shown === "composition" ? "on" : ""} onClick={() => setTab("composition")}>Composed resources</button>}
+      {obj.state === "deleting" && (
+        <p className="banner">
+          <strong>Being deleted.</strong>
+          {obj.finalizers?.length ? `Waiting on ${obj.finalizers.length === 1 ? "finalizer" : "finalizers"} ${obj.finalizers.join(", ")}` : "No finalizer holds it."}
+        </p>
+      )}
+      {obj.paused && (
+        <p className="banner">
+          <strong>Paused.</strong>Crossplane is not reconciling this resource; what follows may be out of date.
+        </p>
+      )}
+      {stale && (
+        <p className="banner">
+          <strong>Not caught up.</strong>The spec is at generation {obj.generation}; its controller has acted on generation {obj.observedGeneration}.
+        </p>
+      )}
+
+      <div className="summary">
+        <section>
+          <h3>
+            Conditions
+            {obj.error && <Link to={listPath(`error:${obj.error}`)} className="aside">Every resource failing this way</Link>}
+          </h3>
+          <Conditions list={obj.conditions} />
+        </section>
+        <Related obj={obj} />
+      </div>
+
+      <div className="tabs">
+        {hasTree && (
+          <button className={shown === "composition" ? "on" : ""} onClick={() => setTab("composition")}>
+            Composed resources
+            <span className={`n ${root.unready > 0 ? "bad" : ""}`}>
+              {root.unready > 0 ? `${root.unready.toLocaleString()} of ${root.descendants.toLocaleString()} not ready` : root.descendants.toLocaleString()}
+            </span>
+          </button>
+        )}
         <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}>YAML</button>
         <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
       </div>
       {shown === "yaml" && <Yaml uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "events" && <Events uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "composition" && (
-        <section className="tree">
+        <section>
           <div className="toolbar">
-            <strong>
-              {root.unready > 0 ? `${root.unready.toLocaleString()} of ${root.descendants.toLocaleString()} resources not ready` : `All ${root.descendants.toLocaleString()} resources ready`}
-            </strong>
-            <span className="tabs">
+            <span className="seg">
               <button className={view === "graph" ? "on" : ""} onClick={() => setView("graph")}>Graph</button>
               <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>Tree</button>
             </span>
@@ -121,19 +167,34 @@ export function Detail({ uid }: { uid: string }) {
               )}
             </div>
             <aside className="inspect">
-              <h3>
-                <span className={`state ${sel.state}`}>{sel.state}</span> {sel.kind}
-              </h3>
-              <p className="name">{sel.namespace ? `${sel.namespace}/` : ""}{sel.name}</p>
+              <State s={sel.state} paused={sel.paused} />
+              <h3>{sel.kind}</h3>
+              <p className="mono">{sel.namespace ? `${sel.namespace}/` : ""}{sel.name}</p>
               <p className="dim">{sel.apiVersion}</p>
-              {sel.summary && <p className="summary">{sel.summary}</p>}
+              {sel.summary && <p className="why">{sel.summary}</p>}
               {sel.error && <p><Link to={listPath(`error:${sel.error}`)}>Every resource failing this way</Link></p>}
-              {sel.conditions && <Conditions list={sel.conditions} compact />}
+              {sel.conditions && (
+                <table>
+                  <tbody>
+                    {sel.conditions.map((c) => (
+                      <tr key={c.type}>
+                        <td>{c.type}</td>
+                        <td><Cond v={c.status} /></td>
+                        <td className="dim">{c.reason}</td>
+                        <td className="dim"><Ago t={c.lastTransition} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
               {sel.descendants > 0 && (
                 <p className="dim">{sel.unready} of {sel.descendants} below it not ready</p>
               )}
               {sel.uid && sel.uid !== uid && (
-                <button onClick={() => navigate(`/o/${sel.uid}`)}>Open this resource</button>
+                <p>
+                  <button onClick={() => navigate(`/o/${sel.uid}`)}>Open</button>{" "}
+                  <button onClick={() => navigate(`/o/${sel.uid}?tab=yaml`)}>YAML</button>
+                </p>
               )}
             </aside>
           </div>
@@ -143,42 +204,36 @@ export function Detail({ uid }: { uid: string }) {
   );
 }
 
-function Fact({ k, v }: { k: string; v: string }) {
+// Conditions gives a message the full width under its condition: provider
+// errors are long, and a narrow column turns them into a ribbon.
+function Conditions({ list }: { list: Condition[] }) {
+  if (list.length === 0) return <p className="dim">This kind reports no conditions.</p>;
   return (
-    <div>
-      <dt>{k}</dt>
-      <dd>{v}</dd>
-    </div>
-  );
-}
-
-function Conditions({ list, compact }: { list: Condition[]; compact?: boolean }) {
-  if (list.length === 0) return <p className="dim">No conditions reported.</p>;
-  return (
-    <table className={`conditions ${compact ? "compact" : ""}`}>
-      {!compact && (
-        <thead>
-          <tr>
-            <th>Condition</th>
-            <th>Status</th>
-            <th>Reason</th>
-            <th>Message</th>
-            <th>Since</th>
-          </tr>
-        </thead>
-      )}
-      <tbody>
-        {list.map((c) => (
-          <tr key={c.type}>
+    <Table cols={["28%", 84, 0, 64]}>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Status</th>
+          <th>Reason</th>
+          <th title="Time since the condition last changed">Since</th>
+        </tr>
+      </thead>
+      {list.map((c) => (
+        <tbody key={c.type}>
+          <tr className={c.message ? "has-sub" : ""}>
             <td>{c.type}</td>
-            <td className={`cond ${c.status}`}>{c.status}</td>
-            <td>{c.reason}</td>
-            {!compact && <td className="wrap">{c.message}</td>}
-            <td>{c.lastTransition ? age(c.lastTransition) : ""}</td>
+            <td><Cond v={c.status} /></td>
+            <td title={c.reason}>{c.reason}</td>
+            <td className="dim"><Ago t={c.lastTransition} /></td>
           </tr>
-        ))}
-      </tbody>
-    </table>
+          {c.message && (
+            <tr className={`sub ${c.status === "False" ? "bad" : ""}`}>
+              <td colSpan={4}>{c.message}</td>
+            </tr>
+          )}
+        </tbody>
+      ))}
+    </Table>
   );
 }
 
@@ -225,7 +280,7 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
               <rect className="box" width={NODE_W} height={NODE_H} rx={4} />
               <rect className="stripe" width={5} height={NODE_H} rx={2} />
               <text className="kind" x={14} y={16}>{clip(n.kind, 26)}{n.unready > 0 ? `  · ${n.unready} not ready` : ""}</text>
-              <text className="label" x={14} y={32}>{clip(n.name, 28)}</text>
+              <text className="name" x={14} y={32}>{clip(n.name, 28)}</text>
               {p.expandable && (
                 <g className="toggle" transform={`translate(${NODE_W - 18},${NODE_H / 2})`} onClick={(e) => { e.stopPropagation(); onToggle(p.id); }}>
                   <circle r={8} />
@@ -242,7 +297,7 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
 
 function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProps & { placed: Placed[] }) {
   return (
-    <table className="treetable">
+    <Table className="click" min={760} cols={["42%", 112, 76, 66, 0]}>
       <thead>
         <tr>
           <th>Resource</th>
@@ -265,49 +320,62 @@ function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProp
           const n = p.node;
           return (
             <tr key={p.id} className={p.id === selected ? "sel" : ""} onClick={() => onSelect(p.id)}>
-              <td style={indent}>
+              <td style={indent} title={`${n.kind} ${n.name}`}>
                 <button className="caret" disabled={!p.expandable} onClick={(e) => { e.stopPropagation(); onToggle(p.id); }}>
                   {p.expandable ? (p.collapsed ? "▸" : "▾") : "·"}
                 </button>
-                <span className="dim">{n.kind}</span> <span className="name">{n.name}</span>
+                <span className="dim">{n.kind}</span> <span className="mono">{n.name}</span>
                 {n.unready > 0 && <span className="pill">{n.unready}</span>}
               </td>
-              <td><span className={`state ${n.state}`}>{n.state}</span></td>
-              <td className={`cond ${n.synced}`}>{n.synced}</td>
-              <td className={`cond ${n.ready}`}>{n.ready}</td>
+              <td><State s={n.state} paused={n.paused} /></td>
+              <td><Cond v={n.synced} /></td>
+              <td><Cond v={n.ready} /></td>
               <td className="msg" title={n.summary}>{n.summary}</td>
             </tr>
           );
         })}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
 // Related places the object in Crossplane's model: what defines it, what
 // it was made from, what it depends on, what depends on it.
 function Related({ obj }: { obj: ObjectDetail }) {
-  if (obj.related.length === 0 && obj.links.length === 0) return null;
+  const facts: [string, string][] = [];
+  if (obj.externalName) facts.push(["External name", obj.externalName]);
+  if (obj.package) facts.push(["Package", obj.package]);
+  if (obj.related.length === 0 && obj.links.length === 0 && facts.length === 0) return null;
   return (
-    <section className="related">
-      <table className="auto">
-        <tbody>
-          {obj.related.map((r, i) => (
-            <tr key={`r${i}`}>
-              <th>{r.label}</th>
-              <td>{r.object ? <ObjectLink o={r.object} /> : <span className="name">{r.text}</span>}</td>
-              <td className="dim">{r.note}</td>
-            </tr>
-          ))}
-          {obj.links.map((l) => (
-            <tr key={l.label}>
-              <th>{l.label}</th>
-              <td><CountLink c={l} q={l.query} /></td>
-              <td />
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <section>
+      <h3>In Crossplane</h3>
+      <dl className="kv">
+        {obj.related.map((r, i) => (
+          <Pair key={`r${i}`} k={r.label}>
+            {r.object ? <ObjectLink o={r.object} /> : <span className="mono">{r.text}</span>}
+            {r.note && <span className="note">{r.note}</span>}
+          </Pair>
+        ))}
+        {obj.links.map((l) => (
+          <Pair key={l.label} k={l.label}>
+            <Counts c={l} q={l.query} />
+          </Pair>
+        ))}
+        {facts.map(([k, v]) => (
+          <Pair key={k} k={k}>
+            <span className="mono">{v}</span>
+          </Pair>
+        ))}
+      </dl>
     </section>
+  );
+}
+
+function Pair({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt>{k}</dt>
+      <dd>{children}</dd>
+    </>
   );
 }

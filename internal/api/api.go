@@ -96,6 +96,8 @@ type row struct {
 	Synced     string `json:"synced"`
 	Summary    string `json:"summary,omitempty"`
 	Created    int64  `json:"created"`
+	// Since is when the condition that decides its health last changed.
+	Since int64 `json:"since,omitempty"`
 	Paused     bool   `json:"paused,omitempty"`
 	// Error names the failure this resource shares with others, if any.
 	Error string `json:"error,omitempty"`

@@ -1,66 +1,61 @@
-import { useEffect, useState } from "react";
 import { getErrors, listPath, type ErrorCluster } from "./api";
-import { useRevision } from "./live";
+import { PageHead, Table } from "./parts";
 import { Link } from "./router";
+import { useLive } from "./useLive";
+
+// ErrorTable is one row per distinct failure. The message gets the width;
+// the count leads because it says where to start.
+export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
+  return (
+    <Table min={720} cols={[96, 0, "24%"]}>
+      <thead>
+        <tr>
+          <th className="num">Resources</th>
+          <th>What they report</th>
+          <th>Kinds</th>
+        </tr>
+      </thead>
+      <tbody>
+        {clusters.map((c) => {
+          const kinds = Object.entries(c.kinds).sort((a, b) => b[1] - a[1]);
+          return (
+            <tr key={c.id}>
+              <td className="num">
+                <Link to={listPath(`error:${c.id}`)} title="List these resources">{c.count.toLocaleString()}</Link>
+              </td>
+              <td className="wrap">{c.message}</td>
+              <td className="wrap dim">
+                {kinds.slice(0, 4).map(([k, n]) => `${k} ${n.toLocaleString()}`).join(", ")}
+                {kinds.length > 4 ? ` and ${kinds.length - 4} more kinds` : ""}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </Table>
+  );
+}
 
 // Errors groups unhealthy resources by what they report, with identifiers
 // removed, so a failure shared by a thousand resources is one row.
 export function Errors() {
-  const [data, setData] = useState<{ clusters: ErrorCluster[]; total: number } | null>(null);
-  const [error, setError] = useState("");
-  const rev = useRevision();
-  useEffect(() => {
-    const ctl = new AbortController();
-    getErrors(ctl.signal)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => e.name !== "AbortError" && setError(e.message));
-    return () => ctl.abort();
-  }, [rev]);
-
+  const { data, error } = useLive(getErrors);
   if (error && !data) return <p className="error">{error}</p>;
   if (!data) return <p className="empty">Loading</p>;
   const affected = data.clusters.reduce((n, c) => n + c.count, 0);
   return (
-    <div className="detail">
-      <p className="count">
-        {data.total === 0
-          ? "No resource reports an error."
-          : `${data.total.toLocaleString()} distinct errors` +
-            (data.clusters.length < data.total ? `, the ${data.clusters.length} most common shown` : "") +
-            `, on ${affected.toLocaleString()} resources`}
-      </p>
-      {data.clusters.length > 0 && (
-        <table className="errors">
-          <thead>
-            <tr>
-              <th>Resources</th>
-              <th>Error</th>
-              <th>Kinds</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.clusters.map((c) => (
-              <tr key={c.id}>
-                <td className="num">
-                  <Link to={listPath(`error:${c.id}`)}>{c.count.toLocaleString()}</Link>
-                </td>
-                <td className="wrap">{c.message}</td>
-                <td className="wrap dim">
-                  {Object.entries(c.kinds)
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 6)
-                    .map(([k, n]) => `${k} ${n.toLocaleString()}`)
-                    .join(", ")}
-                  {Object.keys(c.kinds).length > 6 ? ` and ${Object.keys(c.kinds).length - 6} more` : ""}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+    <div className="page narrow">
+      <PageHead
+        title="Errors"
+        hint={
+          data.total === 0
+            ? "No resource reports an error."
+            : `${data.total.toLocaleString()} distinct errors on ${affected.toLocaleString()} resources` +
+              (data.clusters.length < data.total ? `; the ${data.clusters.length} most common shown` : "") +
+              ". Identifiers are stripped, so one cause is one row."
+        }
+      />
+      {data.clusters.length > 0 && <ErrorTable clusters={data.clusters} />}
     </div>
   );
 }
