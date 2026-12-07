@@ -136,4 +136,9 @@ echo "== graph, query, store"
 "$bench" query --dump "$WORK/projections.gob" --dir "$WORK/tmp" --out "$OUT/query.json" >/dev/null
 "$bench" store --dump "$WORK/projections.gob" --dir "$WORK/tmp" --out "$OUT/store.json" >/dev/null
 
+if command -v npm >/dev/null; then
+  echo "== layout engines"
+  (cd "$HACK/bench/layout" && npm ci --no-audit --no-fund >/dev/null && node layout.mjs "$OUT/layout.json" >/dev/null)
+fi
+
 echo "results in $OUT"

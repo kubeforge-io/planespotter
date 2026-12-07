@@ -1,0 +1,23 @@
+{
+  "strategy": "informer-strip",
+  "watch_list_requested": false,
+  "parallel": 16,
+  "kinds": 316,
+  "objects": 0,
+  "sync_ms": 2014,
+  "list_requests": 316,
+  "watch_requests": 316,
+  "bytes_read_mib": 0.04,
+  "responses_429": 0,
+  "watch_reconnects": 0,
+  "after_sync": {
+    "heap_live_mib": 6.71,
+    "heap_sys_mib": 15.56,
+    "rss_mib": 55.68,
+    "peak_rss_mib": 55.68,
+    "total_alloc_mib": 30.02,
+    "cpu_seconds": 0.42,
+    "goroutines": 2533
+  },
+  "heap_bytes_per_object": 0
+}

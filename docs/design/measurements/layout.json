@@ -1,0 +1,16 @@
+{
+  "full_tree": {
+    "nodes": 2001,
+    "elk_layered_ms": 1208.7,
+    "elk_mrtree_ms": 859.3,
+    "dagre_ms": 1381.3,
+    "d3_tidy_tree_ms": 2.2
+  },
+  "collapsed_tree": {
+    "nodes": 701,
+    "elk_layered_ms": 263.8,
+    "elk_mrtree_ms": 187.9,
+    "dagre_ms": 191.8,
+    "d3_tidy_tree_ms": 0.5
+  }
+}
