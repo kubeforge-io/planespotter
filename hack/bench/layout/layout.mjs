@@ -64,12 +64,27 @@ async function measure(root) {
   };
 }
 
+// Layout and payload for a whole cluster drawn at once, tidy tree only: the
+// layered engines are not attempted at this size.
+async function wholeCluster(composites, leaves) {
+  const root = bigTree(composites, leaves);
+  const { nodes } = flatten(root);
+  let laid;
+  const ms = await median(() => { laid = tree().nodeSize([H + 8, W + 60])(hierarchy(root)); }, 3);
+  let height = 0;
+  laid.each((n) => { height = Math.max(height, n.x); });
+  const payload = JSON.stringify(nodes.map((id, i) => ({ id: i, parent: 0, kind: 'Bucket', namespace: 'team-01', name: id, ready: 1, synced: 1, unhealthyDescendants: 0 })));
+  return { nodes: nodes.length, d3_tidy_tree_ms: ms, json_payload_mib: Math.round(payload.length / 1048576 * 10) / 10, drawing_height_px: Math.round(height * 2) };
+}
+
 const result = {
   // Every node drawn.
   full_tree: await measure(bigTree(50, 39)),
   // Same-kind siblings past a threshold of 12 collapsed into one group node:
   // each composite shows 12 leaves and one "27 more" node.
   collapsed_tree: await measure(bigTree(50, 13)),
+  // 2,500 composites of 39 leaves: about 100,000 nodes in one drawing.
+  whole_cluster_100k: await wholeCluster(2500, 39),
 };
 console.log(JSON.stringify(result, null, 2));
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(result, null, 2) + '\n');

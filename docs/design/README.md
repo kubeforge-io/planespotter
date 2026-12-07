@@ -17,7 +17,7 @@ This is the M0 deliverable from the project handoff: one decision record per con
 | [0007](adr/0007-query-and-search.md) | Query and search | Roaring bitmap per field value, in memory. | p95 0.9 ms against 190 ms in SQLite |
 | [0008](adr/0008-live-updates.md) | Live updates | Server-Sent Events, numbered batches on a 250 ms tick, resync on reconnect. | Write-to-index p99 487 ms |
 | [0009](adr/0009-detail-view.md) | Detail view | Live GET, cached by UID and resource version. Secret block and redaction in the client wrapper. | Not benchmarked |
-| [0010](adr/0010-graph-rendering.md) | Graph rendering | Tree table by default, tidy-tree layout for drawn trees, ELK only for bounded relation views. | Layout 2.2 ms against 1,209 ms |
+| [0010](adr/0010-graph-rendering.md) | Graph rendering | Graph rooted at one composite; no whole-cluster map. Tree table by default, tidy-tree layout, large trees behind a warning. | Layout 2.2 ms against 1,209 ms |
 | [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Lease-elected leader ingests; followers replicate its change stream and serve from memory. | Not built; inferred |
 | [0012](adr/0012-local-mode.md) | Local mode | Same binary, `planespotter local`, loopback only, CGO-free. | Not benchmarked |
 | [0013](adr/0013-read-only-guarantee.md) | Read-only guarantee | Two documented write calls: SelfSubjectAccessReview and one Lease. | SSAR 1.2 ms each |
@@ -144,7 +144,8 @@ Each is argued in its ADR. They are listed here so the review can accept or reje
 5. **"One LIST per kind" is read as one pass per kind.** The paged fallback makes several bounded requests for a large kind. The preferred path makes no LIST at all ([ADR-0002](adr/0002-api-server-load.md)).
 6. **client-go informers are not used for ingestion.** They cannot meet the memory budget ([ADR-0002](adr/0002-api-server-load.md)).
 7. **ELK and dagre are not used for trees.** They miss the 1 s budget at 2,000 nodes; a tidy-tree layout does not ([ADR-0010](adr/0010-graph-rendering.md)).
-8. **History stores normalized messages**, not exact ones ([ADR-0005](adr/0005-history.md)).
+8. **No whole-cluster graph.** The drawn graph is rooted at one composite. Trees over 500 nodes open collapsed and load in full behind a warning ([ADR-0010](adr/0010-graph-rendering.md)).
+9. **History stores normalized messages**, not exact ones ([ADR-0005](adr/0005-history.md)).
 
 ## Corrections to the handoff
 
@@ -188,10 +189,25 @@ Proposed chart default: `rbac.crossplaneViewRole: crossplane-view`, with `rbac.e
 - Anything in a browser: first paint, paint time for large trees, change-to-screen.
 - Kubernetes Events, real Crossplane control-plane kinds, real provider payloads.
 - The replication stream and failover.
-- Behaviour above 50k objects. The 100k stretch target is a projection from per-object costs, not a run. The API server would not fit beside the harness on a 15 GiB machine.
+- Behaviour above 50k objects. The API server would not fit beside the harness on a 15 GiB machine. See the next section.
+
+## The first adopter is already past the stretch target
+
+The handoff sets 50,000 objects as the design point and 100,000 as a stretch. The project owner's production cluster holds well over 100,000 managed and composite resources, so the stretch target is the number that has to work.
+
+Nothing measured suggests it will not. Every in-memory cost is linear in object count, and scaling the 50k figures to 100k gives:
+
+| | 50k, measured | 100k, extrapolated |
+| --- | --- | --- |
+| Live heap | 53 MiB | about 110 MiB |
+| Sync against a warm API server | 16–21 s | 35–45 s |
+| Unfiltered query, p95 | 1.1 ms | about 2.5 ms |
+| History on disk, 72 h at 1% churn per minute | 586 MiB | about 1.2 GiB, over the default 1 GiB cap |
+
+These are extrapolations, and the sync time is close enough to the 60 s budget to need a real run. **Proposal:** make 150,000 the design point for M1, and run the harness on a machine with 32 GiB or more so the API server fits. The decisions in this document do not change; the chart's default history cap and the CI machine size do.
 
 ## Next: M1
 
 Build discovery, the slim ingester, semantics, the index and the read-only client wrapper, installable from the chart, with `bench ingest` pointed at the real binary instead of the prototype. Exit: 50k objects meet the memory and cold-start budgets in CI.
 
-Before M1 starts, the review needs to settle the eight deviations above and the reworded cold-start budget.
+Before M1 starts, the review needs to settle the nine deviations above, the reworded cold-start budget and the design point.

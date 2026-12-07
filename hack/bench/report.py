@@ -159,6 +159,13 @@ def tables(d):
             ["d3-hierarchy tidy tree", num(f["d3_tidy_tree_ms"], 1), num(c["d3_tidy_tree_ms"], 1)],
         ])
 
+        w = lay.get("whole_cluster_100k")
+        if w:
+            t["layout_cluster"] = table(["One drawing of a whole cluster", ""], [
+                ["Nodes", num(w["nodes"])], ["Tidy-tree layout (ms)", num(w["d3_tidy_tree_ms"])],
+                ["JSON payload (MiB)", num(w["json_payload_mib"], 1)],
+                ["Drawing height at 44 px per node (px)", num(w["drawing_height_px"])]])
+
     s = load(d, "ssar.json")
     if s:
         t["ssar"] = table(["SelfSubjectAccessReview", ""], [
@@ -187,6 +194,7 @@ SECTIONS = [
     ("Store: history", "history"),
     ("Access check", "ssar"),
     ("Layout engines", "layout"),
+    ("Whole-cluster drawing", "layout_cluster"),
     ("Control plane memory", "control_plane"),
 ]
 
