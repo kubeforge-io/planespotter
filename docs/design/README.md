@@ -11,14 +11,14 @@ This is the M0 deliverable from the project handoff: one decision record per con
 | [0001](adr/0001-watch-scope.md) | Watch scope | CRDs drive the watch set, selected by Crossplane group and category. Composed non-Crossplane kinds are watched by label, on first reference. | 316 kinds idle: 4.6 MiB |
 | [0002](adr/0002-api-server-load.md) | API server load | Our own slim list-and-watch client. Streaming list where supported, paged LIST otherwise, then watches. | 15 s CPU against 98 s for client-go informers |
 | [0003](adr/0003-memory-and-caching.md) | Memory and caching | In-memory projection only. Full objects are never cached. | 49 MiB against 3,486 MiB for whole objects |
-| [0004](adr/0004-bundled-store.md) | Bundled store | Embedded SQLite, one file per replica, off the read path. Default on, on an `emptyDir`. | Snapshot read 184 ms |
-| [0005](adr/0005-history.md) | History | Condition transitions and Warning events in SQLite, 72 h retention, messages normalized. | 142 bytes per row |
+| [0004](adr/0004-no-bundled-store.md) | No bundled store | Plain Deployment, index in memory, nothing on disk. PostgreSQL only as a possible later history backend, never as a cache. | Sync 16–21 s at 50k |
+| [0005](adr/0005-history.md) | History | Condition transitions and Warning events, messages normalized. In memory for now; a durable backend is deferred. | 142 bytes per row |
 | [0006](adr/0006-graph-model-and-health.md) | Graph and health | Adjacency lists in memory with unhealthy-descendant counters. | Rollup update 0.03 µs against 157 µs in SQLite |
 | [0007](adr/0007-query-and-search.md) | Query and search | Roaring bitmap per field value, in memory. | p95 0.9 ms against 190 ms in SQLite |
 | [0008](adr/0008-live-updates.md) | Live updates | Server-Sent Events, numbered batches on a 250 ms tick, resync on reconnect. | Write-to-index p99 487 ms |
 | [0009](adr/0009-detail-view.md) | Detail view | Live GET, cached by UID and resource version. Secret block and redaction in the client wrapper. | Not benchmarked |
 | [0010](adr/0010-graph-rendering.md) | Graph rendering | Graph rooted at one composite; no whole-cluster map. Tree table by default, tidy-tree layout, large trees behind a warning. | Layout 2.2 ms against 1,209 ms |
-| [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Lease-elected leader ingests; followers replicate its change stream and serve from memory. | Not built; inferred |
+| [0011](adr/0011-replicas-and-ha.md) | Replicas and HA | Active/passive Deployment with a Lease. Only the leader watches and is Ready; a standby takes over after one sync. | Not built; inferred |
 | [0012](adr/0012-local-mode.md) | Local mode | Same binary, `planespotter local`, loopback only, CGO-free. | Not benchmarked |
 | [0013](adr/0013-read-only-guarantee.md) | Read-only guarantee | Two documented write calls: SelfSubjectAccessReview and one Lease. | SSAR 1.2 ms each |
 
@@ -30,32 +30,24 @@ The pattern across the table: **everything on a read path is in memory, and the 
 flowchart TB
   subgraph cluster[Kubernetes cluster]
     API[API server]
-    subgraph release[Helm release]
-      subgraph leader[Leader pod]
+    subgraph release[Helm release: one Deployment]
+      subgraph leader[Leader pod, Ready]
         ACC[access check]
         ING[slim ingester]
         SEM[semantics: projection, refs, health, normalizer]
-        IDX[index, graph, search]
+        IDX[index, graph, search, history ring]
         HTTP[HTTP: REST, SSE, embedded UI]
-        ST[(SQLite: history, snapshot)]
         ING --> SEM --> IDX --> HTTP
-        IDX --> ST
       end
-      subgraph follower[Follower pods]
-        IDX2[index, graph, search]
-        HTTP2[HTTP: REST, SSE, embedded UI]
-        ST2[(SQLite)]
-        IDX2 --> HTTP2
-        IDX2 --> ST2
-      end
+      SB[Standby pod, not Ready: no watches, no index]
       SVC[Service]
     end
   end
   API -- "watch per kind" --> ING
   ACC -- "SelfSubjectAccessReview" --> API
   HTTP -. "GET one object, on click" .-> API
-  IDX -- "snapshot + numbered batches" --> IDX2
-  SVC --> HTTP & HTTP2
+  SB -. "Lease" .- leader
+  SVC --> HTTP
   U[Browser] -- "GET, SSE" --> SVC
 ```
 
@@ -66,8 +58,8 @@ One binary, one workload. Data moves in one direction:
 3. **Semantics** is the only package that knows Crossplane: ref shapes, health rules per kind, message normalization. Everything downstream works on projections and node states.
 4. **The index** holds projections, the composition graph with health counters, and bitmap search indexes.
 5. **HTTP** serves lists, trees, search and an SSE stream of changes from the index, and fetches a full object from the API server only when a user opens one.
-6. **The store** receives condition transitions and a periodic snapshot. Nothing reads from it to answer a list, tree or search.
-7. **Followers** hold the same index by replicating the leader's change stream.
+6. **Nothing is written to disk.** A restarted pod rebuilds from the API server in one sync ([ADR-0004](adr/0004-no-bundled-store.md)).
+7. **A standby pod**, when there is one, holds only a claim on the Lease and syncs when it wins it ([ADR-0011](adr/0011-replicas-and-ha.md)).
 
 ### API sketch
 
@@ -97,8 +89,6 @@ internal/semantics/        projection, refs, health rules, normalizer
 internal/index/            projections, bitmaps, sort order
 internal/graph/            adjacency, rollup, tree reads
 internal/query/            filter grammar
-internal/store/            SQLite: history, snapshot
-internal/replicate/        leader-to-follower stream
 internal/api/              router, handlers, SSE
 ui/                        React, TypeScript, Vite
 charts/planespotter/       the Helm chart
@@ -112,9 +102,9 @@ All at 50,025 objects on a 4-core, 15 GiB machine that also ran the API server, 
 | Budget | Target | Measured | Status |
 | --- | --- | --- | --- |
 | Memory, app pod | < 512 MiB | 53 MiB live; 116 MiB peak during sync (streaming), 353 MiB (paged) | Met for the data model. HTTP, Events and UI serving not built yet. |
-| Memory and disk, store | Stated per option | SQLite: no extra memory to speak of; about 586 MiB of disk for 72 h of history at the handoff's churn | Stated |
+| Memory and disk, store | Stated per option | No store. Memory limit sized as 150 MiB + 2 KB per object. | Stated |
 | Cold start from empty | < 60 s | 19–21 s against a warm API server; 72–77 s when the API server itself has just restarted | Met warm. Not met cold; see below. |
-| Warm restart with a store | < 10 s to serve last state | Snapshot read 184 ms | Met for the load step; serving not built |
+| Warm restart with a store | < 10 s to serve last state | No store: a restart is one sync, 16–21 s at 50k | Not met, by decision ([ADR-0004](adr/0004-no-bundled-store.md)) |
 | First paint | < 5 s after pod start | Not measurable yet | M1 |
 | Query latency | p95 < 100 ms | p95 0.9 ms, p99 1.1 ms | Met |
 | Tree view | < 1 s for 2,000 nodes | Server 1.6 ms, layout 2.2 ms; paint not measured | Met for server and layout; paint in M3 |
@@ -138,9 +128,9 @@ The ingester is not the limit. Showing 200 per second sustained needs a run wher
 Each is argued in its ADR. They are listed here so the review can accept or reject them in one place.
 
 1. **Two write calls exist.** SelfSubjectAccessReview and a Lease, by the project owner's decision. The guarantee is reworded to "never writes to anything it shows" ([ADR-0013](adr/0013-read-only-guarantee.md)).
-2. **No external store option in 1.0**, and no PostgreSQL or Valkey. The store is embedded SQLite or nothing ([ADR-0004](adr/0004-bundled-store.md)).
-3. **No store credentials**, because an embedded file has no login.
-4. **The workload is a StatefulSet**, so followers can address the leader and each replica can have its own volume ([ADR-0011](adr/0011-replicas-and-ha.md)).
+2. **No bundled store at all**, embedded or external. The index lives in memory and rebuilds from the API server ([ADR-0004](adr/0004-no-bundled-store.md)).
+3. **History is in memory** and does not survive a restart until an optional history backend exists ([ADR-0005](adr/0005-history.md)).
+4. **Extra replicas are standbys**, not readers: active/passive on a Deployment ([ADR-0011](adr/0011-replicas-and-ha.md)).
 5. **"One LIST per kind" is read as one pass per kind.** The paged fallback makes several bounded requests for a large kind. The preferred path makes no LIST at all ([ADR-0002](adr/0002-api-server-load.md)).
 6. **client-go informers are not used for ingestion.** They cannot meet the memory budget ([ADR-0002](adr/0002-api-server-load.md)).
 7. **ELK and dagre are not used for trees.** They miss the 1 s budget at 2,000 nodes; a tidy-tree layout does not ([ADR-0010](adr/0010-graph-rendering.md)).
@@ -170,7 +160,7 @@ Proposed chart default: `rbac.crossplaneViewRole: crossplane-view`, with `rbac.e
 
 **Should multi-cluster arrive as a thin federation?** Yes, later, and outside the core. Every route is already scoped to one cluster and every deep link can carry a cluster ID. A federation layer is a separate small service that lists instances and proxies to them.
 
-**Should the default install bundle a store?** Yes: SQLite on an `emptyDir` ([ADR-0004](adr/0004-bundled-store.md)). It costs no extra pod, no PVC and no credentials, and it is what makes "when did this go Ready=False" answerable on day one.
+**Should the default install bundle a store?** No ([ADR-0004](adr/0004-no-bundled-store.md)). The API server is the durable copy, and a Deployment with nothing on disk is the simplest thing to operate. The cost is that history starts empty after a restart.
 
 ## Risks
 
@@ -181,14 +171,14 @@ Proposed chart default: `rbac.crossplaneViewRole: crossplane-view`, with `rbac.e
 | Event volume is unmeasured | One busy cluster can emit thousands of Events a minute | Measure on a real cluster in M1 before the Events feature is built; fall back to Warnings only |
 | The normalizer splits or merges error clusters | Error clusters are a headline feature | Fixture-driven tests from real provider messages; versioned dictionary |
 | API server memory | The API server held 8.0 GiB for these 50k objects | Not Planespotter's to fix, but the docs say what one more watcher per kind costs and how to scope with the namespace allowlist |
-| Leader failover during an incident | The moment people most need the UI | Followers serve replicated state immediately; measure failover end to end in M1 |
+| Leader failover during an incident | The moment people most need the UI | A standby takes the Lease and syncs: about 35 to 40 s at 50k. Measure end to end once the chart exists |
 
 ## What was not measured in M0
 
 - PostgreSQL and Valkey. There was no container runtime in the environment, and the decision does not rest on their speed.
 - Anything in a browser: first paint, paint time for large trees, change-to-screen.
 - Kubernetes Events, real Crossplane control-plane kinds, real provider payloads.
-- The replication stream and failover.
+- Failover between leader and standby.
 - Behaviour above 50k objects. The API server would not fit beside the harness on a 15 GiB machine. See the next section.
 
 ## The first adopter is already past the stretch target

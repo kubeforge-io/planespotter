@@ -1,0 +1,170 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"k8s.io/client-go/rest"
+
+	"github.com/kubeforge-io/planespotter/internal/index"
+	"github.com/kubeforge-io/planespotter/internal/kube"
+	"github.com/kubeforge-io/planespotter/internal/query"
+)
+
+// fake is an API server with CRDs and one collection per path. It serves
+// lists, and watches fed from a channel per path.
+type fake struct {
+	t         *testing.T
+	streaming bool
+	mu        sync.Mutex
+	lists     map[string][]map[string]any
+	forbidden map[string]bool
+	events    map[string]chan map[string]any
+	methods   map[string]int
+}
+
+func crdObj(group, kind, plural, category string) map[string]any {
+	return map[string]any{
+		"metadata": map[string]any{"name": plural + "." + group, "resourceVersion": "1"},
+		"spec": map[string]any{"group": group, "scope": "Cluster",
+			"names":    map[string]any{"kind": kind, "plural": plural, "categories": []string{category}},
+			"versions": []map[string]any{{"name": "v1alpha1", "served": true, "storage": false}, {"name": "v1", "served": true, "storage": true}}},
+		"status": map[string]any{"conditions": []map[string]any{{"type": "Established", "status": "True"}}},
+	}
+}
+
+func mr(kind, name, uid, ready string) map[string]any {
+	return map[string]any{"apiVersion": "aws.example.org/v1", "kind": kind,
+		"metadata": map[string]any{"name": name, "uid": uid, "resourceVersion": "5"},
+		"spec":     map[string]any{"forProvider": map[string]any{"password": "hunter2"}},
+		"status":   map[string]any{"conditions": []map[string]any{{"type": "Ready", "status": ready}, {"type": "Synced", "status": "True"}}}}
+}
+
+func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.methods[r.Method]++
+	items, ok := f.lists[r.URL.Path]
+	denied := f.forbidden[r.URL.Path]
+	ch := f.events[r.URL.Path]
+	f.mu.Unlock()
+	q := r.URL.Query()
+	switch {
+	case denied:
+		http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
+		return
+	case !ok:
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+		return
+	}
+	enc := json.NewEncoder(w)
+	if q.Get("watch") != "true" {
+		enc.Encode(map[string]any{"metadata": map[string]any{"resourceVersion": "10"}, "items": items})
+		return
+	}
+	if q.Get("sendInitialEvents") == "true" {
+		if !f.streaming {
+			http.Error(w, `{"message":"sendInitialEvents is not supported"}`, http.StatusBadRequest)
+			return
+		}
+		for _, it := range items {
+			enc.Encode(map[string]any{"type": "ADDED", "object": it})
+		}
+		enc.Encode(map[string]any{"type": "BOOKMARK", "object": map[string]any{"metadata": map[string]any{
+			"resourceVersion": "10", "annotations": map[string]string{initialEventsEnd: "true"}}}})
+		return // the follower resumes with a plain watch
+	}
+	w.(http.Flusher).Flush()
+	for {
+		select {
+		case ev := <-ch:
+			enc.Encode(ev)
+			w.(http.Flusher).Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func wait(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestIngest(t *testing.T) {
+	for _, streaming := range []bool{true, false} {
+		t.Run(fmt.Sprintf("streaming=%v", streaming), func(t *testing.T) {
+			const crds = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
+			const buckets = "/apis/aws.example.org/v1/buckets"
+			const queues = "/apis/aws.example.org/v1/queues"
+			other := crdObj("example.org", "Widget", "widgets", "all") // not Crossplane: never followed
+			f := &fake{t: t, streaming: streaming, methods: map[string]int{},
+				lists: map[string][]map[string]any{
+					crds:    {crdObj("aws.example.org", "Bucket", "buckets", "managed"), crdObj("aws.example.org", "Queue", "queues", "managed"), other},
+					buckets: {mr("Bucket", "a", "u-a", "True"), mr("Bucket", "b", "u-b", "False")},
+					queues:  {},
+				},
+				forbidden: map[string]bool{queues: true},
+				events:    map[string]chan map[string]any{crds: make(chan map[string]any), buckets: make(chan map[string]any)},
+			}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ix := index.New()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{}).Run(ctx)
+
+			wait(t, "ready", func() bool { return ix.Status().State == "ready" })
+			st := ix.Status()
+			if st.Objects != 2 || st.KindTotal != 2 || st.Kinds["synced"] != 1 || st.Kinds["forbidden"] != 1 {
+				t.Fatalf("status = %+v", st)
+			}
+			unhealthy, _ := query.Parse("state:unhealthy")
+			if res := ix.Query(unhealthy, nil, 10); res.Total != 1 || res.Rows[0].Name != "b" || res.Rows[0].Role != "managed" {
+				t.Fatalf("unhealthy = %+v", res)
+			}
+
+			f.events[buckets] <- map[string]any{"type": "MODIFIED", "object": mr("Bucket", "b", "u-b", "True")}
+			f.events[buckets] <- map[string]any{"type": "DELETED", "object": mr("Bucket", "a", "u-a", "True")}
+			f.events[buckets] <- map[string]any{"type": "ADDED", "object": mr("Bucket", "c", "u-c", "True")}
+			wait(t, "watch events", func() bool {
+				_, a := ix.Get("u-a")
+				_, c := ix.Get("u-c")
+				return !a && c && ix.Query(unhealthy, nil, 10).Total == 0
+			})
+
+			// An expired watch lists again, and what vanished meanwhile is dropped.
+			f.mu.Lock()
+			f.lists[buckets] = []map[string]any{mr("Bucket", "c", "u-c", "True")}
+			f.mu.Unlock()
+			f.events[buckets] <- map[string]any{"type": "ERROR", "object": map[string]any{"code": 410}}
+			wait(t, "resync", func() bool { _, b := ix.Get("u-b"); return !b && ix.Status().Objects == 1 })
+
+			// Deleting the CRD drops the kind and its objects.
+			f.events[crds] <- map[string]any{"type": "DELETED", "object": f.lists[crds][0]}
+			wait(t, "kind dropped", func() bool { return ix.Status().Objects == 0 && ix.Status().KindTotal == 1 })
+
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if len(f.methods) != 1 || f.methods["GET"] == 0 {
+				t.Fatalf("methods sent = %v, want only GET", f.methods)
+			}
+		})
+	}
+}

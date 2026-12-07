@@ -1,0 +1,46 @@
+export interface Status {
+  version: string;
+  cluster: string;
+  state: "discovering" | "syncing" | "ready";
+  objects: number;
+  kinds: Record<string, number>;
+  kindTotal: number;
+}
+
+export interface Row {
+  uid: string;
+  role: string;
+  apiVersion: string;
+  kind: string;
+  namespace?: string;
+  name: string;
+  state: "healthy" | "unhealthy" | "unknown" | "deleting";
+  ready: string;
+  synced: string;
+  summary?: string;
+  created: number;
+  paused?: boolean;
+}
+
+export interface Page {
+  query: string;
+  total: number;
+  rows: Row[];
+  facets: Record<string, Record<string, number>>;
+  nextCursor?: string;
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const resp = await fetch(path, { signal });
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(body.error ?? `HTTP ${resp.status}`);
+  return body as T;
+}
+
+export const getStatus = (signal?: AbortSignal) => get<Status>("/api/v1/status", signal);
+
+export function getObjects(q: string, cursor?: string, signal?: AbortSignal) {
+  const p = new URLSearchParams({ q, limit: "100" });
+  if (cursor) p.set("cursor", cursor);
+  return get<Page>(`/api/v1/objects?${p}`, signal);
+}

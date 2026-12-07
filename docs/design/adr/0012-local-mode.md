@@ -21,7 +21,7 @@ The same build runs on a laptop against a kubeconfig, for development and demos.
 
 Local mode binds to loopback only and has no flag to change that. Anyone who can reach the port sees what the kubeconfig's user can see, and on a laptop that user is often a cluster admin.
 
-The build is CGO-free. The SQLite driver is the pure-Go `modernc.org/sqlite`, so one `go build` cross-compiles for Linux, macOS and Windows on amd64 and arm64, and the same binary runs in a distroless static image.
+The build is CGO-free with no database driver, so one `go build` cross-compiles for Linux, macOS and Windows on amd64 and arm64, and the same binary runs in a distroless static image.
 
 Distribution is a GitHub release, a Homebrew formula and a krew plugin (`kubectl planespotter`), all from the same artifacts.
 
@@ -29,4 +29,3 @@ Distribution is a GitHub release, a Homebrew formula and a krew plugin (`kubectl
 
 - **Read-only still holds.** The kubeconfig user may have write access, but the client wrapper has no write methods, so local mode cannot use it.
 - **Demo environment:** `hack/loadgen` against kind or envtest plus `planespotter local` is the demo, with no chart involved.
-- **Cost of pure-Go SQLite:** it is slower than the C library. [ADR-0004](0004-bundled-store.md) keeps the store off the read path, so this affects history writes only, and those were measured with this driver.

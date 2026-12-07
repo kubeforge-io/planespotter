@@ -1,6 +1,6 @@
 # ADR-0005: History
 
-Status: proposed, awaiting M0 review
+Status: accepted, with storage revised after M0 review. The mechanism below stands. Until a history backend exists ([ADR-0004](0004-no-bundled-store.md)), transitions are kept in a bounded ring in memory and are lost on restart; the retention and file-size settings below describe that later backend.
 
 ## Must hold
 

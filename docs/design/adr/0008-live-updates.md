@@ -22,7 +22,6 @@ Changes reach open browsers in p99 under 2 s without the browser polling.
 - **Backpressure:** each connection has a bounded queue. A client that falls behind is sent `resync` and its queue is cleared; it never slows the others.
 - **Index state:** every response and every stream carries whether the index is complete, syncing or stale, so the UI can show "index incomplete" from first paint.
 
-The same batches, unfiltered, are the replication stream between replicas ([ADR-0011](0011-replicas-and-ha.md)).
 
 ## Measured
 

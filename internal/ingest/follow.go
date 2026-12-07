@@ -1,0 +1,219 @@
+// Package ingest keeps the index in step with the cluster. It watches
+// CustomResourceDefinitions to decide which kinds to follow, and follows each
+// kind with one stream that is decoded straight into projections.
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/kubeforge-io/planespotter/internal/kube"
+)
+
+// item is what follow needs from a decoded object.
+type item interface {
+	resourceVersion() string
+	annotation(key string) string
+}
+
+// sink receives one resource's objects.
+type sink[T any] interface {
+	// begin starts a full sync: everything current is about to be sent.
+	begin()
+	upsert(obj *T)
+	remove(obj *T)
+	// synced ends a full sync: anything not sent since begin no longer exists.
+	synced()
+	// failed reports an error; follow keeps retrying unless it returns.
+	failed(err error)
+}
+
+type follower[T any, P interface {
+	*T
+	item
+}] struct {
+	c        *kube.Client
+	path     string // collection URL, all namespaces
+	selector string // label selector, or empty
+	pageSize int
+	// streaming is shared by every follower of one API server: once one of
+	// them learns that streaming lists are not supported, none tries again.
+	streaming *atomic.Bool
+	sink      sink[T]
+}
+
+type listOf[T any] struct {
+	Metadata struct {
+		ResourceVersion string `json:"resourceVersion"`
+		Continue        string `json:"continue"`
+	} `json:"metadata"`
+	Items []T `json:"items"`
+}
+
+type eventOf[T any] struct {
+	Type   string `json:"type"`
+	Object T      `json:"object"`
+}
+
+const initialEventsEnd = "k8s.io/initial-events-end"
+
+// errResync means the watch cannot continue from where it was and the
+// resource must be listed again.
+var errResync = errors.New("watch expired")
+
+// run follows the resource until the context ends or the resource is gone.
+// It never lists on a timer: after the first sync it only reads its watch,
+// and lists again only when the API server says the watch cannot resume.
+func (f *follower[T, P]) run(ctx context.Context) {
+	backoff := time.Second
+	rv := ""
+	for ctx.Err() == nil {
+		var err error
+		if rv == "" {
+			rv, err = f.sync(ctx)
+		}
+		if err == nil {
+			backoff = time.Second
+			rv, err = f.watch(ctx, rv, false)
+		}
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+			// The server closes watches from time to time; resume from rv.
+			continue
+		case errors.Is(err, errResync):
+			rv = ""
+			continue
+		case kube.IsStatus(err, http.StatusNotFound):
+			f.sink.failed(err)
+			return // the kind is gone; discovery starts a new follower if it returns
+		case kube.IsStatus(err, http.StatusGone):
+			rv = ""
+			continue
+		}
+		f.sink.failed(err)
+		if kube.IsStatus(err, http.StatusForbidden) {
+			backoff = 5 * time.Minute // RBAC rarely changes; ask again, but seldom
+		}
+		select {
+		case <-time.After(backoff + time.Duration(rand.Int63n(int64(backoff)/2+1))):
+		case <-ctx.Done():
+			return
+		}
+		backoff = min(backoff*2, 5*time.Minute)
+	}
+}
+
+// sync brings the sink to the current state and returns the resourceVersion
+// to watch from. It prefers a streaming list, where one request delivers the
+// state and then stays open as the watch; that request is handled here until
+// the initial state is complete, then handed back to run through the returned
+// resourceVersion.
+func (f *follower[T, P]) sync(ctx context.Context) (string, error) {
+	f.sink.begin()
+	if f.streaming.Load() {
+		rv, err := f.watch(ctx, "", true)
+		switch {
+		case err == nil:
+			return rv, nil
+		case kube.IsStatus(err, http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusNotImplemented):
+			// An API server without streaming lists rejects the request.
+			f.streaming.Store(false)
+		default:
+			return "", err
+		}
+	}
+	cont, rv := "", ""
+	for {
+		q := url.Values{"limit": {strconv.Itoa(f.pageSize)}}
+		if cont != "" {
+			q.Set("continue", cont)
+		}
+		var l listOf[T]
+		if err := f.getJSON(ctx, q, &l); err != nil {
+			return "", err
+		}
+		for i := range l.Items {
+			f.sink.upsert(&l.Items[i])
+		}
+		rv = l.Metadata.ResourceVersion
+		if cont = l.Metadata.Continue; cont == "" {
+			break
+		}
+	}
+	f.sink.synced()
+	return rv, nil
+}
+
+func (f *follower[T, P]) getJSON(ctx context.Context, q url.Values, into any) error {
+	if f.selector != "" {
+		q.Set("labelSelector", f.selector)
+	}
+	resp, err := f.c.Get(ctx, f.path, q)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(resp.Body).Decode(into)
+}
+
+// watch reads one watch stream. With initial set it asks for a streaming
+// list and returns as soon as the server marks the initial state complete;
+// otherwise it reads until the stream ends. It returns the last
+// resourceVersion it saw.
+func (f *follower[T, P]) watch(ctx context.Context, rv string, initial bool) (string, error) {
+	q := url.Values{"watch": {"true"}, "allowWatchBookmarks": {"true"}}
+	if initial {
+		q.Set("sendInitialEvents", "true")
+		q.Set("resourceVersionMatch", "NotOlderThan")
+	} else {
+		q.Set("resourceVersion", rv)
+	}
+	if f.selector != "" {
+		q.Set("labelSelector", f.selector)
+	}
+	resp, err := f.c.Get(ctx, f.path, q)
+	if err != nil {
+		return rv, err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var ev eventOf[T]
+		if err := dec.Decode(&ev); err != nil {
+			if initial {
+				// A streamed list that broke part-way cannot be resumed:
+				// resuming would miss whatever it had not sent yet.
+				return "", fmt.Errorf("streaming list ended early: %w", err)
+			}
+			return rv, err
+		}
+		obj := P(&ev.Object)
+		switch ev.Type {
+		case "ADDED", "MODIFIED":
+			f.sink.upsert(&ev.Object)
+		case "DELETED":
+			f.sink.remove(&ev.Object)
+		case "BOOKMARK":
+			if initial && obj.annotation(initialEventsEnd) == "true" {
+				f.sink.synced()
+				return obj.resourceVersion(), nil
+			}
+		default: // ERROR: the resourceVersion is too old, or the server gave up
+			return "", errResync
+		}
+		if v := obj.resourceVersion(); v != "" {
+			rv = v
+		}
+	}
+}

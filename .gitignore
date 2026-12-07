@@ -6,3 +6,5 @@ node_modules/
 *.kubeconfig
 loadgen-index.jsonl
 /bin/
+/internal/ui/dist/*
+!/internal/ui/dist/.gitkeep

@@ -17,7 +17,7 @@ Full YAML of any indexed object is available. The Secret hard block is enforced 
 
 - **Cache key:** the object's UID and `resourceVersion`. The index already knows the current `resourceVersion` from the watch, so a cached body is served only while it is still current. There is no TTL to tune and no stale YAML.
 - **Cache size:** 256 raw JSON bodies. At the measured mean of 20 KB and maximum of 52 KB per managed resource, that is 5 MiB typical and 13 MiB worst case.
-- **Who fetches:** any replica. A detail GET is driven by a user's click, not by cluster size, and it shares the client-side rate limit with ingestion.
+- **Who fetches:** the serving pod. A detail GET is driven by a user's click, not by cluster size, and it shares the client-side rate limit with ingestion.
 - **Secret block:** the read-only client wrapper refuses group `""`, resource `secrets` before a request is built. A composed Secret is a ref-only node with no detail view. This holds even if someone grants the ServiceAccount Secret access by mistake.
 - **Redaction:** per-GVK JSONPath rules run inside the wrapper, on the response body, before it reaches the cache or a handler. No code path sees an unredacted object.
 - **Default view:** `managedFields` is hidden unless asked for, as `kubectl` does.
