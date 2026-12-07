@@ -5,6 +5,7 @@ import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, roleName, 
 import { Events, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
+import { Viewport } from "./Viewport";
 
 type Tab = "composition" | "yaml" | "events";
 
@@ -178,7 +179,7 @@ export function Detail({ uid }: { uid: string }) {
             )}
           </div>
           <div className="split">
-            <div className="canvas">
+            <div className={`canvas ${view}`}>
               {view === "graph" ? (
                 <Graph lay={lay} selected={selected} onSelect={setSelected} onToggle={toggle} onShowAll={() => setOnlyUnready(false)} />
               ) : (
@@ -270,8 +271,31 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
   const at = new Map<number, Placed>();
   lay.placed.forEach((p) => p.id >= 0 && at.set(p.id, p));
   const pad = 12;
+  // The graph exists to find what is not ready, so it can walk to each in turn.
+  const unready = lay.placed.filter((p) => p.id > 0 && bad(p.node));
+  const [focus, setFocus] = useState<{ x: number; y: number; seq: number } | undefined>();
+  const [turn, setTurn] = useState(-1);
+  const next = () => {
+    const i = (turn + 1) % unready.length, p = unready[i];
+    setTurn(i);
+    onSelect(p.id);
+    setFocus({ x: p.x + pad + NODE_W / 2, y: p.y + pad + NODE_H / 2, seq: (focus?.seq ?? 0) + 1 });
+  };
   return (
-    <svg width={lay.width + pad * 2} height={lay.height + pad * 2} role="img" aria-label="Resource graph">
+    <Viewport
+      width={lay.width + pad * 2}
+      height={lay.height + pad * 2}
+      label="Resource graph"
+      focus={focus}
+      marks={lay.placed.map((p) => ({ x: p.x + pad, y: p.y + pad, w: NODE_W, h: NODE_H, cls: p.node ? p.node.state : "folded" }))}
+      tools={
+        unready.length > 0 && (
+          <button onClick={next} title="Move to the next resource that is not ready">
+            Next not ready{turn >= 0 ? ` · ${turn + 1} of ${unready.length}` : ` · ${unready.length}`}
+          </button>
+        )
+      }
+    >
       <g transform={`translate(${pad},${pad})`}>
         {/* Edges to healthy nodes first, so a red trunk is never painted over. */}
         {[false, true].map((pass) => lay.placed.map((p, i) => {
@@ -310,7 +334,7 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
           );
         })}
       </g>
-    </svg>
+    </Viewport>
   );
 }
 

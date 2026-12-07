@@ -194,6 +194,24 @@ main { flex: 1; min-width: 0; }
 .caret { border: 0; background: none; padding: 0 4px; width: 20px; }
 
 /* Graph */
+.canvas.graph { overflow: hidden; max-height: none; }
+.viewport { position: relative; min-height: 280px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; outline-offset: -2px; }
+.viewport.dragging { cursor: grabbing; }
+.viewport.far .node text, .viewport.far .toggle { display: none; }
+.viewport.dragging .node { cursor: grabbing; }
+.viewport.far .node.healthy .box { fill: var(--c-ok); stroke: var(--c-ok); }
+.viewport.far .node.unhealthy .box, .viewport.far .node.missing .box { fill: var(--c-bad); stroke: var(--c-bad); }
+.viewport.far .node .stripe { display: none; }
+.vp-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; }
+.vp-tools button { padding: 3px 10px; box-shadow: var(--shadow); }
+.vp-tools .pct { min-width: 52px; font-variant-numeric: tabular-nums; }
+.vp-map { position: absolute; right: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--shadow); cursor: crosshair; opacity: 0.94; box-sizing: content-box; padding: 3px; }
+.vp-map rect { fill: var(--faint); }
+.vp-map rect.healthy { fill: var(--c-ok); }
+.vp-map rect.unhealthy, .vp-map rect.missing { fill: var(--c-bad); }
+.vp-map rect.unknown, .vp-map rect.deleting { fill: var(--c-warn); }
+.vp-map rect.window { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1.5; }
+.vp-hint { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: var(--dim); background: var(--panel); padding: 1px 6px; border-radius: 4px; pointer-events: none; }
 svg { display: block; }
 .edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
 .edge.hot { stroke: var(--bad); }

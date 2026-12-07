@@ -49,3 +49,30 @@ There is no cluster-wide node graph. The graph of one composite and what it comp
 ## Column widths
 
 `Table` takes `cols`: a number is pixels, a string is any CSS width, and `0` takes what remains. Fixed pixel widths go to columns whose content has a known size (state, True/False, ages, counts). One column per table is `0`, and it is the one whose content varies most. Adding a column means deciding its width; there is no default.
+
+## The graph
+
+The graph of one composite resource is a window onto a drawing that is often
+larger than the screen (`ui/src/Viewport.tsx`). It moves the way a page does,
+so nothing has to be learned:
+
+| Input | Effect |
+|---|---|
+| Wheel, two-finger scroll | Move. Shift turns a vertical wheel sideways. |
+| Drag | Move. A drag that ends on a node does not select it. |
+| Ctrl or Cmd + wheel, trackpad pinch | Zoom about the pointer, 10% to 200%. |
+| `+` `-` `1` `0`, arrow keys | Zoom, actual size, fit, move (when the graph has focus). |
+| Map in the corner | Click or drag to jump. Shown only when the drawing does not fit. |
+| Next not ready | Selects the next resource that is not ready and centres it. |
+
+Three rules keep it from getting in the way:
+
+- The wheel is never trapped. While part of the graph is still off screen the
+  page scrolls; once the graph cannot move further the page scrolls on.
+- It opens at actual size on the root, never zoomed to fit: a graph of 100
+  resources fitted to the screen cannot be read.
+- Below 40% names are dropped and nodes are filled with their state colour,
+  so a fitted graph still shows where the red is.
+
+The view is not kept in the address: selection is what gets shared, not a
+pan position. Touch pinch is not handled.
