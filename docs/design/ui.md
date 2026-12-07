@@ -14,7 +14,7 @@ Every view was reviewed three times, once for each of the people who have to be 
 
 ## Rules
 
-- **Quiet when well, loud when not, in lists.** A healthy row is a green dot and grey words; `True` is grey. Red, bold and filled chips are spent only on what is wrong, so on a page of a hundred rows the eye lands on the three that matter. This is what gives a dense page its structure.
+- **Quiet when well, loud when not, in lists.** A healthy row is a green dot and grey words; `True` sits on the same chip as `False`, in grey, so the two line up and only `False` is filled with colour. Red, bold and filled chips are spent only on what is wrong, so on a page of a hundred rows the eye lands on the three that matter. This is what gives a dense page its structure.
 - **Colour means state.** Green, red and amber are used for health and nothing else. Links are the one other colour.
 - **Three kinds of text, three looks.** Prose is the sans face. Names and other identifiers that are compared character by character or copied (names, groups, images) are monospace. Enums, values from a fixed set the API defines (`True`, `Namespaced`, `Warning`, `v1beta1`, a condition's reason), are monospace and, where they stand as a value of a field, sit on a chip. A reader can tell at a glance whether a word is a name someone chose, a value Kubernetes defines, or a sentence.
 - **Three levels of heading and no more.** The page title, section titles with a one-line hint beside them, and small-caps field labels.

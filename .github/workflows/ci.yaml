@@ -4,6 +4,8 @@ name: ci
 #
 #   gh workflow run ci.yaml --ref <branch>                  # tests and chart checks
 #   gh workflow run ci.yaml --ref <branch> -f install=true  # and the kind install
+#   gh workflow run ci.yaml --ref <branch> -f snapshot=true # and publish the branch as
+#                                                           # 0.0.0-g<commit>, installed from the registry
 on:
   push:
     branches: [main]
@@ -12,6 +14,10 @@ on:
     inputs:
       install:
         description: Also install into a kind cluster with Crossplane (slow)
+        type: boolean
+        default: false
+      snapshot:
+        description: Publish this commit's image and chart as a snapshot and install them from the registry
         type: boolean
         default: false
 
@@ -43,18 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
-      - run: helm lint charts/planespotter
-      - name: A default install grants read verbs only
-        run: |
-          helm template ps charts/planespotter -n planespotter > default.yaml
-          if grep -E 'verbs:' default.yaml | grep -vE '^\s*verbs: \["get", "list", "watch"\]$'; then
-            echo "a default install must grant get, list and watch only" >&2; exit 1
-          fi
-      - name: Secrets cannot be granted
-        run: |
-          if helm template ps charts/planespotter --set-json 'rbac.extraRules=[{"apiGroups":[""],"resources":["secrets"]}]'; then
-            echo "the chart accepted a rule on secrets" >&2; exit 1
-          fi
+      - run: make chart-test
 
   # Installs Crossplane and the chart into a kind cluster, with two replicas
   # so the Lease and forwarding paths run.
@@ -83,22 +78,19 @@ jobs:
             --set image.repository=planespotter --set image.tag=ci --set replicaCount=2 \
             --wait --timeout 5m
       - name: It syncs, reads what it should and nothing else
-        run: |
-          kubectl -n planespotter port-forward svc/planespotter 8080:80 &
-          for i in $(seq 60); do
-            curl -fsS http://127.0.0.1:8080/api/v1/status | tee status.json | grep -q '"state":"ready"' && break
-            sleep 2
-          done
-          grep -q '"state":"ready"' status.json
-          # Crossplane's own kinds are followed and none is forbidden.
-          curl -fsS http://127.0.0.1:8080/api/v1/kinds | tee kinds.json | grep -q '"kind":"Provider"'
-          ! grep -q '"state":"forbidden"' kinds.json
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/objects)" = 405
-          sa=system:serviceaccount:planespotter:planespotter
-          test "$(kubectl auth can-i get secrets -A --as $sa)" = no
-          test "$(kubectl auth can-i delete providers.pkg.crossplane.io --as $sa)" = no
+        run: hack/smoke.sh
       - name: Logs on failure
         if: failure()
         run: |
           kubectl -n planespotter get pods,lease -o wide
           kubectl -n planespotter logs -l app.kubernetes.io/name=planespotter --tail=200 --prefix
+
+  # The release pipeline, run for a branch: everything but the GitHub release.
+  snapshot:
+    if: github.event_name == 'workflow_dispatch' && inputs.snapshot
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yaml
+    with:
+      snapshot: true

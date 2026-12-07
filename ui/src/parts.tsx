@@ -31,7 +31,7 @@ export function Enum({ v, tone = "neutral", title }: { v: string; tone?: "neutra
 // Cond is a condition's status. In Crossplane every condition is phrased so
 // that True is the good answer.
 export const Cond = ({ v }: { v: string }) =>
-  v ? <Enum v={v} tone={v === "True" ? "plain" : v === "False" ? "bad" : "warn"} /> : <span className="none">–</span>;
+  v ? <Enum v={v} tone={v === "True" ? "neutral" : v === "False" ? "bad" : "warn"} /> : <span className="none">–</span>;
 
 // Bar is one whole split into what is ready and what is not. Its length
 // is the whole against the largest in its list, so a column of bars shows

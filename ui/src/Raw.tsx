@@ -117,7 +117,7 @@ export function Events({ uid, resourceVersion }: { uid: string; resourceVersion:
         {data.events.map((e, i) => (
           <tr key={i}>
             <td><Ago t={e.last} suffix=" ago" /></td>
-            <td><Enum v={e.type} tone={e.type === "Warning" ? "warn" : "plain"} /></td>
+            <td><Enum v={e.type} tone={e.type === "Warning" ? "warn" : "neutral"} /></td>
             <td className="reason" title={e.reason}>{e.reason}</td>
             <td className="wrap">{e.message}</td>
             <td className="num">{e.count}</td>

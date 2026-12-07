@@ -1,6 +1,6 @@
 # hack: load generator and benchmark harness
 
-Everything here exists to measure design decisions. None of it ships in the product, and it is a separate Go module so that the product module never depends on code that writes to a cluster.
+Everything here exists to measure design decisions or to check the product. None of it ships in the product, and it is a separate Go module so that the product module never depends on code that writes to a cluster.
 
 | Path | What it is |
 | --- | --- |
@@ -9,6 +9,9 @@ Everything here exists to measure design decisions. None of it ships in the prod
 | `internal/project/` | Prototype of the per-object projection, used to measure what it costs. |
 | `bench/` | One subcommand per experiment, plus `run.sh` to run them all. |
 | `bench/layout/` | Node script that times graph layout engines. |
+| `lint-readonly.sh` | Fails if product code could write to the cluster. Part of `make test`. |
+| `chart-test.sh` | Checks what the chart's RBAC renders. Part of `make chart-test`. |
+| `smoke.sh` | Checks an installed Planespotter. CI and the release workflow run it against kind. |
 
 ## Quick start
 

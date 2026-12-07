@@ -7,3 +7,7 @@ appVersion: "0.1.0"
 home: https://github.com/kubeforge-io/planespotter
 sources:
   - https://github.com/kubeforge-io/planespotter
+keywords:
+  - crossplane
+  - ui
+  - dashboard
