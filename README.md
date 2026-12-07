@@ -6,7 +6,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter w
 
 ## Status
 
-**Early.** The first slice works: run it on your machine against a kubeconfig and get a filterable list of every Crossplane resource with its health, and for any claim or composite a graph of what it composes with the resources that are not ready marked. 
+**Early.** The first slice works: run it on your machine against a kubeconfig and get a filterable list of every Crossplane resource with its health, and for any claim or composite a graph of what it composes with the resources that are not ready marked. An errors page groups failing resources by what they report, and every page follows the cluster live. 
 
 ```sh
 make build
@@ -38,7 +38,7 @@ kubectl -n planespotter port-forward svc/planespotter 8080:80
 | 1 | `planespotter local`: discovery, ingest, index, list page with health and facets | Done |
 | 2 | Resource page: conditions, graph and tree of what a claim or composite composes, unready resources highlighted | Done |
 | 3 | Helm chart: Deployment, read-only RBAC, Lease | Done; install tested only in CI |
-| 4 | Faceted search at scale, error clusters, live updates | Next |
+| 4 | Bitset-indexed lists, error clusters, live updates | Done |
 
 | Where | What |
 | --- | --- |

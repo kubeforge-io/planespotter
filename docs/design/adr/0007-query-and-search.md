@@ -1,6 +1,6 @@
 # ADR-0007: Query and search
 
-Status: proposed, awaiting M0 review
+Status: accepted. As built: one plain (uncompressed) bitset per value of each filter key, 19 KB per value at 150,000 objects, instead of roaring bitmaps; name and label filters scan only what the other filters left. Measured at 150,000 objects: 0.9 to 2 ms per list request with total and facets, 13 ms for a name substring, against 23 to 93 ms for the linear pass it replaced (`go test ./internal/index -bench Query`).
 
 ## Must hold
 

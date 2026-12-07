@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getObjects, type Page, type Row, type Status } from "./api";
+import { useRevision } from "./live";
 import { Link } from "./router";
 
 const FACETS: { field: string; key: string; title: string }[] = [
@@ -40,7 +41,7 @@ export function age(created: number): string {
 // term quotes a value when the query grammar needs it.
 const term = (key: string, value: string) => `${key}:${/[\s"]/.test(value) ? JSON.stringify(value) : value}`;
 
-export function List({ status }: { status: Status | null }) {
+export function List(_: { status: Status | null }) {
   const [q, setQ] = useQueryParam();
   const [draft, setDraft] = useState(q);
   const [page, setPage] = useState<Page | null>(null);
@@ -50,9 +51,10 @@ export function List({ status }: { status: Status | null }) {
 
   useEffect(() => setDraft(q), [q]);
 
-  // Refetch on a new query, and while the index is still filling.
-  const filling = status ? status.state !== "ready" : true;
-  const objects = status?.objects ?? 0;
+  // Refetch on a new query and when the cluster changes, unless more pages
+  // have been loaded: replacing those under the reader would lose their place.
+  const rev = useRevision();
+  const paged = rows.length > 100;
   useEffect(() => {
     const ctl = new AbortController();
     getObjects(q, undefined, ctl.signal)
@@ -63,7 +65,7 @@ export function List({ status }: { status: Status | null }) {
       })
       .catch((e) => e.name !== "AbortError" && setError(e.message));
     return () => ctl.abort();
-  }, [q, filling ? objects : 0]);
+  }, [q, paged ? 0 : rev]);
 
   const more = () => {
     if (!page?.nextCursor) return;
@@ -95,7 +97,7 @@ export function List({ status }: { status: Status | null }) {
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Filter: state:unhealthy kind:Bucket ns:team-a -role:claim name-substring"
+          placeholder="Filter: state:unhealthy kind:Bucket ns:team-a -role:claim error:<id> name-substring"
           spellCheck={false}
           autoFocus
           aria-label="Filter"
@@ -153,6 +155,11 @@ export function List({ status }: { status: Status | null }) {
                   <td className={`cond ${r.synced}`}>{r.synced}</td>
                   <td className={`cond ${r.ready}`}>{r.ready}</td>
                   <td className="msg" title={r.summary}>
+                    {r.error && (
+                      <button className="quiet same" title="Show every resource failing this way" onClick={() => setQ(`error:${r.error}`)}>
+                        same error
+                      </button>
+                    )}
                     {r.summary}
                   </td>
                   <td>{age(r.created)}</td>

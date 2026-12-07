@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStatus, type Status } from "./api";
 import { Detail } from "./Detail";
+import { Errors } from "./Errors";
 import { List } from "./List";
 import { Link, usePath } from "./router";
 
@@ -29,9 +30,13 @@ export function App() {
           <Link to="/">Planespotter</Link>
         </h1>
         <span className="cluster">{status?.cluster}</span>
+        <nav>
+          <Link to="/" className={path === "/" ? "on" : ""}>Resources</Link>
+          <Link to="/errors" className={path === "/errors" ? "on" : ""}>Errors</Link>
+        </nav>
         <StatusBadge status={status} />
       </header>
-      {uid ? <Detail key={uid} uid={uid} /> : <List status={status} />}
+      {uid ? <Detail key={uid} uid={uid} /> : path === "/errors" ? <Errors /> : <List status={status} />}
     </div>
   );
 }

@@ -41,6 +41,8 @@ func New(ix *index.Index, ui fs.FS, info Info) http.Handler {
 	mux.HandleFunc("/api/v1/objects", func(w http.ResponseWriter, r *http.Request) { objects(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
+	mux.HandleFunc("/api/v1/errors", func(w http.ResponseWriter, r *http.Request) { errorClusters(ix, w, r) })
+	mux.HandleFunc("/api/v1/stream", func(w http.ResponseWriter, r *http.Request) { stream(ix, w, r) })
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
 	})
@@ -88,6 +90,8 @@ type row struct {
 	Summary    string `json:"summary,omitempty"`
 	Created    int64  `json:"created"`
 	Paused     bool   `json:"paused,omitempty"`
+	// Error names the failure this resource shares with others, if any.
+	Error string `json:"error,omitempty"`
 }
 
 func tri(c *semantics.Cond) string {

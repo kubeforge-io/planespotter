@@ -83,10 +83,24 @@ func TestLongMessageIsTruncated(t *testing.T) {
 
 func TestComposedKindWithoutConditionsIsNotAProblem(t *testing.T) {
 	o := &Obj{Kind: "ConfigMap"}
-	if Classify(o, "/configmaps", RoleComposed); o.State != Healthy {
+	if Classify(o, "/configmaps", RoleComposed, NewInterner()); o.State != Healthy {
 		t.Errorf("composed ConfigMap = %v", o.State)
 	}
-	if Classify(o, "p/buckets", RoleManaged); o.State != Unknown {
+	if Classify(o, "p/buckets", RoleManaged, NewInterner()); o.State != Unknown {
 		t.Errorf("managed resource without conditions = %v", o.State)
+	}
+}
+
+func TestNormalizeGroupsTheSameFailure(t *testing.T) {
+	a := Normalize(`cannot create bucket-7f3a: RequestID: 9b2c11de77aa01, status 403 at 2026-12-07T10:11:12Z for /subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-a/providers/x`, "bucket-7f3a")
+	b := Normalize(`cannot create bucket-91cc: RequestID: 77aa019b2c11de, status 403 at 2026-12-07T10:15:40Z for /subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-b/providers/y`, "bucket-91cc")
+	if a != b {
+		t.Errorf("same failure, different text:\n%s\n%s", a, b)
+	}
+	if c := Normalize("cannot delete bucket-7f3a: status 409", "bucket-7f3a"); c == a || ErrorID(c) == ErrorID(a) {
+		t.Error("different failures must stay apart")
+	}
+	if !strings.Contains(a, "status 403") {
+		t.Errorf("the status code is part of the failure: %s", a)
 	}
 }

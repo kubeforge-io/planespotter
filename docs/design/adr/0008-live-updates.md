@@ -1,6 +1,6 @@
 # ADR-0008: Live updates
 
-Status: proposed, awaiting M0 review
+Status: accepted, simplified in implementation. What is built: the stream at `/api/v1/stream` carries no data, only a notice that the index changed, at most once every 2 s, and the browser refetches what it shows. Reads cost about 1 ms at 150,000 objects, so refetching is cheaper to build and to reason about than numbered batches with replay, and a reconnect needs nothing special. The batch protocol below is kept as the design to return to if refetching ever becomes the bottleneck.
 
 ## Must hold
 

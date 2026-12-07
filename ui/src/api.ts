@@ -20,6 +20,7 @@ export interface Row {
   summary?: string;
   created: number;
   paused?: boolean;
+  error?: string;
 }
 
 export interface Page {
@@ -85,3 +86,13 @@ export const getObject = (uid: string, signal?: AbortSignal) =>
   get<ObjectDetail>(`/api/v1/objects/${encodeURIComponent(uid)}`, signal);
 export const getTree = (uid: string, signal?: AbortSignal) =>
   get<Tree>(`/api/v1/objects/${encodeURIComponent(uid)}/tree`, signal);
+
+export interface ErrorCluster {
+  id: string;
+  message: string;
+  count: number;
+  kinds: Record<string, number>;
+}
+
+export const getErrors = (signal?: AbortSignal) =>
+  get<{ clusters: ErrorCluster[]; total: number }>("/api/v1/errors", signal);

@@ -278,7 +278,7 @@ func (s *kindSink) upsert(in *slim) {
 		o.Kind, o.APIVersion = s.kind.Kind, strings.TrimPrefix(s.kind.Group+"/"+s.kind.Version, "/")
 	}
 	p := semantics.Project(o, s.g.in)
-	semantics.Classify(p, s.kind.ID, s.kind.Role)
+	semantics.Classify(p, s.kind.ID, s.kind.Role, s.g.in)
 	if len(p.Refs) > 0 && s.kind.Role == semantics.RoleComposite {
 		s.g.noteRefs(s.ctx, p.Refs)
 	}

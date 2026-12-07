@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
 import { age } from "./List";
+import { useRevision } from "./live";
 import { Link, navigate } from "./router";
-
-const REFRESH_MS = 5000;
 
 export function Detail({ uid }: { uid: string }) {
   const [obj, setObj] = useState<ObjectDetail | null>(null);
@@ -15,23 +14,18 @@ export function Detail({ uid }: { uid: string }) {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState(0);
 
+  const rev = useRevision();
   useEffect(() => {
     const ctl = new AbortController();
-    const load = () =>
-      Promise.all([getObject(uid, ctl.signal), getTree(uid, ctl.signal)])
-        .then(([o, t]) => {
-          setObj(o);
-          setTree(t);
-          setError("");
-        })
-        .catch((e) => e.name !== "AbortError" && setError(e.message));
-    load();
-    const id = setInterval(load, REFRESH_MS);
-    return () => {
-      ctl.abort();
-      clearInterval(id);
-    };
-  }, [uid]);
+    Promise.all([getObject(uid, ctl.signal), getTree(uid, ctl.signal)])
+      .then(([o, t]) => {
+        setObj(o);
+        setTree(t);
+        setError("");
+      })
+      .catch((e) => e.name !== "AbortError" && setError(e.message));
+    return () => ctl.abort();
+  }, [uid, rev]);
 
   const nodes = tree?.nodes ?? [];
   const big = tree ? nodes.length > tree.warnAbove : false;
@@ -117,6 +111,7 @@ export function Detail({ uid }: { uid: string }) {
               <p className="name">{sel.namespace ? `${sel.namespace}/` : ""}{sel.name}</p>
               <p className="dim">{sel.apiVersion}</p>
               {sel.summary && <p className="summary">{sel.summary}</p>}
+              {sel.error && <p><Link to={`/?q=error:${sel.error}`}>Every resource failing this way</Link></p>}
               {sel.conditions && <Conditions list={sel.conditions} compact />}
               {sel.descendants > 0 && (
                 <p className="dim">{sel.unready} of {sel.descendants} below it not ready</p>

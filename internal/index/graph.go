@@ -38,6 +38,7 @@ func (ix *Index) link(o *semantics.Obj) {
 	ix.byUID[o.UID] = o
 	ix.byKey[keyOf(o)] = o
 	ix.ordered.ReplaceOrInsert(o)
+	ix.enter(o)
 	for _, r := range o.Refs {
 		a, b := refKeys(o, r)
 		ix.parents[a], ix.parents[b] = o.UID, o.UID
@@ -50,6 +51,7 @@ func (ix *Index) unlink(o *semantics.Obj) {
 		delete(ix.byKey, keyOf(o))
 	}
 	ix.ordered.Delete(o)
+	ix.leave(o)
 	for _, r := range o.Refs {
 		a, b := refKeys(o, r)
 		for _, k := range []objKey{a, b} {

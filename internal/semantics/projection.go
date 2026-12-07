@@ -85,6 +85,13 @@ type Obj struct {
 	// State and Summary are derived by Project.
 	State   State
 	Summary string // the message of the condition that makes it unhealthy
+	// ErrorText is Summary with identifiers removed, and ErrorID its short
+	// name: resources failing the same way share both.
+	ErrorText string
+	ErrorID   string
+
+	// Slot is the index's handle for the object. Nothing else reads it.
+	Slot uint32
 }
 
 // Cond returns the condition of the given type, or nil.
@@ -235,7 +242,7 @@ func Project(s *Slim, in *Interner) *Obj {
 				Message: strings.Clone(msg), LastTransition: unix(c.LastTransitionTime)}
 		}
 	}
-	o.State, o.Summary = health(o)
+	o.derive(in)
 	return o
 }
 

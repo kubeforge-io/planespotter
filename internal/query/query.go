@@ -27,7 +27,7 @@ type Query struct {
 }
 
 // Keys are the filter keys the grammar accepts.
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "role", "label", "text"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "role", "error", "label", "text"}
 
 func knownKey(k string) bool {
 	for _, x := range Keys {
@@ -70,6 +70,9 @@ func Parse(s string) (Query, error) {
 			default:
 				return q, fmt.Errorf("%s is one of true, false, unknown; got %q", t.Key, t.Value)
 			}
+		}
+		if t.Key == "name" || t.Key == "text" {
+			t.Value = strings.ToLower(t.Value) // Kubernetes names are lower case
 		}
 		q.Terms = append(q.Terms, t)
 	}
@@ -153,25 +156,53 @@ func tri(c *semantics.Cond) string {
 	return "unknown"
 }
 
-func match(o *semantics.Obj, key, value string) bool {
+// Indexed returns the value an object has for a key that has exactly one
+// value per object, in the form filters are compared in. ok is false for
+// keys that need a look at the object: name, text and label.
+func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 	switch key {
 	case "kind":
-		return strings.EqualFold(o.Kind, value)
+		return strings.ToLower(o.Kind), true
 	case "group":
-		g, _, _ := strings.Cut(o.APIVersion, "/")
-		return g == value
+		g, _, found := strings.Cut(o.APIVersion, "/")
+		if !found {
+			g = ""
+		}
+		return g, true
 	case "ns":
-		return o.Namespace == value
-	case "name", "text":
-		return strings.Contains(strings.ToLower(o.Name), strings.ToLower(value))
+		return o.Namespace, true
 	case "state":
-		return o.State.String() == value
+		return o.State.String(), true
 	case "ready":
-		return tri(o.Cond("Ready")) == value
+		return tri(o.Cond("Ready")), true
 	case "synced":
-		return tri(o.Cond("Synced")) == value
+		return tri(o.Cond("Synced")), true
 	case "role":
-		return o.Role == value
+		return o.Role, true
+	case "error":
+		return o.ErrorID, true
+	}
+	return "", false
+}
+
+// IndexedValue puts a filter value in the form Indexed returns.
+func IndexedValue(key, value string) string {
+	if key == "kind" {
+		return strings.ToLower(value)
+	}
+	return value
+}
+
+// MatchTerm reports whether an object has the value for the key.
+func MatchTerm(o *semantics.Obj, key, value string) bool { return match(o, key, value) }
+
+func match(o *semantics.Obj, key, value string) bool {
+	if got, ok := Indexed(o, key); ok {
+		return got == IndexedValue(key, value)
+	}
+	switch key {
+	case "name", "text":
+		return strings.Contains(o.Name, value) // Parse lower-cased the value
 	case "label":
 		k, want, hasValue := strings.Cut(value, "=")
 		got, ok := o.Label(k)

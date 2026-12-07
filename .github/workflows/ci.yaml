@@ -1,9 +1,23 @@
 name: ci
+# CI does not run on every push to a work branch. It runs on pull requests,
+# on main, and when started by hand, which is how a finished slice is checked:
+#
+#   gh workflow run ci.yaml --ref <branch>                  # tests and chart checks
+#   gh workflow run ci.yaml --ref <branch> -f install=true  # and the kind install
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      install:
+        description: Also install into a kind cluster with Crossplane (slow)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -47,6 +61,8 @@ jobs:
   install:
     runs-on: ubuntu-latest
     needs: [test, chart]
+    # The slow job: skipped on a manual run unless asked for.
+    if: github.event_name != 'workflow_dispatch' || inputs.install
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5

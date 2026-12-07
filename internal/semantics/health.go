@@ -43,7 +43,17 @@ func health(o *Obj) (State, string) {
 
 // Classify records what kind an object is of, and derives its state again,
 // because the role decides how an object without conditions is read.
-func Classify(o *Obj, kindID, role string) {
+func Classify(o *Obj, kindID, role string, in *Interner) {
 	o.KindID, o.Role = kindID, role
+	o.derive(in)
+}
+
+// derive sets everything that follows from an object's conditions.
+func (o *Obj) derive(in *Interner) {
 	o.State, o.Summary = health(o)
+	o.ErrorText, o.ErrorID = "", ""
+	if o.State == Unhealthy && o.Summary != "" {
+		o.ErrorText = in.S(Normalize(o.Summary, o.Name, o.ExternalName))
+		o.ErrorID = in.S(ErrorID(o.ErrorText))
+	}
 }

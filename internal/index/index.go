@@ -5,11 +5,11 @@ package index
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/btree"
 
-	"github.com/kubeforge-io/planespotter/internal/query"
 	"github.com/kubeforge-io/planespotter/internal/semantics"
 )
 
@@ -54,6 +54,15 @@ type Index struct {
 	// parents maps what a composite or claim references to the UID of the
 	// object referencing it.
 	parents map[objKey]string
+
+	// slots gives every object a small number, so sets of objects are
+	// bitsets. fields holds, per filter key and value, the objects with it.
+	slots   []*semantics.Obj
+	free    []uint32
+	live    bitset
+	fields  map[string]map[string]*bitset
+	errors  map[string]*errorCluster
+	rev     atomic.Uint64
 	ordered *btree.BTreeG[*semantics.Obj]
 	started time.Time
 	// discovered is set once the first pass over CRDs is complete. Before
@@ -67,6 +76,8 @@ func New() *Index {
 		byUID:   map[string]*semantics.Obj{},
 		byKey:   map[objKey]*semantics.Obj{},
 		parents: map[objKey]string{},
+		fields:  map[string]map[string]*bitset{},
+		errors:  map[string]*errorCluster{},
 		ordered: btree.NewG(32, less),
 		started: time.Now(),
 	}
@@ -90,6 +101,7 @@ func less(a, b *semantics.Obj) bool {
 // SetKind adds a kind to the catalog, or updates its description.
 func (ix *Index) SetKind(k Kind) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	if e, ok := ix.kinds[k.ID]; ok {
 		k.State, k.Error, k.Objects = e.State, e.Error, e.Objects
@@ -103,6 +115,7 @@ func (ix *Index) SetKind(k Kind) {
 // SetKindState records progress or failure for a kind.
 func (ix *Index) SetKindState(id string, s KindState, errText string) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	if e, ok := ix.kinds[id]; ok {
 		e.State, e.Error = s, errText
@@ -112,6 +125,7 @@ func (ix *Index) SetKindState(id string, s KindState, errText string) {
 // DropKind removes a kind and every object of it.
 func (ix *Index) DropKind(id string) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	e, ok := ix.kinds[id]
 	if !ok {
@@ -127,6 +141,7 @@ func (ix *Index) DropKind(id string) {
 func (ix *Index) SetDiscovered() {
 	ix.mu.Lock()
 	ix.discovered = true
+	ix.rev.Add(1)
 	ix.mu.Unlock()
 }
 
@@ -147,6 +162,7 @@ func (ix *Index) BeginSync(id string) {
 // deleted while Planespotter was not watching, and goes.
 func (ix *Index) EndSync(id string) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	e, ok := ix.kinds[id]
 	if !ok {
@@ -163,6 +179,7 @@ func (ix *Index) EndSync(id string) {
 // Put adds or replaces an object.
 func (ix *Index) Put(id string, o *semantics.Obj) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	e, ok := ix.kinds[id]
 	if !ok {
@@ -180,6 +197,7 @@ func (ix *Index) Put(id string, o *semantics.Obj) {
 // Delete removes an object.
 func (ix *Index) Delete(id, uid string) {
 	ix.mu.Lock()
+	ix.rev.Add(1)
 	defer ix.mu.Unlock()
 	if e, ok := ix.kinds[id]; ok {
 		ix.remove(e, uid)
@@ -247,62 +265,4 @@ func (ix *Index) Kinds() []Kind {
 		return out[i].Kind < out[j].Kind
 	})
 	return out
-}
-
-// Cursor is a position in list order: the key of the last row of a page.
-type Cursor struct {
-	Namespace, Name, Kind, UID string
-}
-
-// Result is one page of a list, with counts over the whole result set.
-type Result struct {
-	Total  int
-	Rows   []*semantics.Obj
-	Facets map[string]map[string]int
-	// Next is set when more rows follow.
-	Next *Cursor
-}
-
-// FacetFields are the fields counted for every list.
-var FacetFields = []string{"state", "role", "kind", "namespace"}
-
-// Query returns the page of up to limit matching objects after the cursor,
-// with the total and facet counts for the whole result set.
-//
-// It is one ordered pass over the index under a read lock. That is linear in
-// the number of objects, a few milliseconds per hundred thousand, and is the
-// part bitmap indexes replace when lists need to be faster than that.
-func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
-	m := q.Compile()
-	res := Result{Facets: map[string]map[string]int{}}
-	for _, f := range FacetFields {
-		res.Facets[f] = map[string]int{}
-	}
-	var pivot *semantics.Obj
-	if after != nil {
-		pivot = &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
-	}
-	ix.mu.RLock()
-	defer ix.mu.RUnlock()
-	ix.ordered.Ascend(func(o *semantics.Obj) bool {
-		if !m.Match(o) {
-			return true
-		}
-		res.Total++
-		res.Facets["state"][o.State.String()]++
-		res.Facets["role"][o.Role]++
-		res.Facets["kind"][o.Kind]++
-		res.Facets["namespace"][o.Namespace]++
-		if pivot != nil && !less(pivot, o) {
-			return true
-		}
-		if len(res.Rows) < limit {
-			res.Rows = append(res.Rows, o)
-		} else if res.Next == nil {
-			last := res.Rows[len(res.Rows)-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
-		}
-		return true
-	})
-	return res
 }

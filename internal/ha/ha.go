@@ -58,6 +58,7 @@ func New(cfg *rest.Config, log *slog.Logger, o Options) (*Elector, error) {
 		LockConfig: resourcelock.ResourceLockConfig{Identity: o.PodName + "@" + o.Address},
 	}
 	e.proxy = &httputil.ReverseProxy{
+		FlushInterval: -1, // the live stream must not be buffered
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(&url.URL{Scheme: "http", Host: e.leader.Load().(string)})
 			r.Out.Header.Set(forwardedHeader, "1")

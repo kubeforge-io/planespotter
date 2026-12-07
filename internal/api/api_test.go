@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -154,5 +155,49 @@ func TestObjectAndTree(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Errorf("unknown object = %d", resp.StatusCode)
+	}
+}
+
+func TestStreamAnnouncesChanges(t *testing.T) {
+	ix := index.New()
+	ix.SetKind(index.Kind{ID: "k"})
+	s := httptest.NewServer(New(ix, fstest.MapFS{}, Info{}))
+	defer s.Close()
+	resp, err := http.Get(s.URL + "/api/v1/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type = %q", ct)
+	}
+	lines := bufio.NewScanner(resp.Body)
+	next := func() string {
+		for lines.Scan() {
+			if v, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				return v
+			}
+		}
+		t.Fatal("stream ended")
+		return ""
+	}
+	first := next()
+	ix.Put("k", &semantics.Obj{UID: "a", Name: "a", State: semantics.Unhealthy, ErrorID: "e", ErrorText: "boom"})
+	if second := next(); second == first {
+		t.Errorf("revision did not change: %s", second)
+	}
+
+	var out struct {
+		Total    int
+		Clusters []struct {
+			ID, Message string
+			Count       int
+		}
+	}
+	r2, _ := http.Get(s.URL + "/api/v1/errors")
+	json.NewDecoder(r2.Body).Decode(&out)
+	r2.Body.Close()
+	if out.Total != 1 || out.Clusters[0].Message != "boom" || out.Clusters[0].Count != 1 {
+		t.Errorf("errors = %+v", out)
 	}
 }

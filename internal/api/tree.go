@@ -42,7 +42,7 @@ type detail struct {
 func toRow(o *semantics.Obj) row {
 	return row{UID: o.UID, Role: o.Role, APIVersion: o.APIVersion, Kind: o.Kind,
 		Namespace: o.Namespace, Name: o.Name, State: o.State.String(), Ready: tri(o.Cond("Ready")),
-		Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Paused: o.Paused}
+		Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Paused: o.Paused, Error: o.ErrorID}
 }
 
 func conditions(o *semantics.Obj) []condition {
