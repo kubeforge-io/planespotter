@@ -32,5 +32,18 @@ func health(o *Obj) (State, string) {
 			state = Healthy
 		}
 	}
+	// A composed kind that is not Crossplane's, such as a ConfigMap, reports
+	// none of these conditions. That it exists is all there is to know, so
+	// it is not counted as a problem.
+	if state == Unknown && o.Role == RoleComposed && o.Cond("Ready") == nil {
+		return Healthy, ""
+	}
 	return state, ""
+}
+
+// Classify records what kind an object is of, and derives its state again,
+// because the role decides how an object without conditions is read.
+func Classify(o *Obj, kindID, role string) {
+	o.KindID, o.Role = kindID, role
+	o.State, o.Summary = health(o)
 }

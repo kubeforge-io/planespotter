@@ -80,3 +80,13 @@ func TestLongMessageIsTruncated(t *testing.T) {
 		t.Errorf("message length %d", len(o.Summary))
 	}
 }
+
+func TestComposedKindWithoutConditionsIsNotAProblem(t *testing.T) {
+	o := &Obj{Kind: "ConfigMap"}
+	if Classify(o, "/configmaps", RoleComposed); o.State != Healthy {
+		t.Errorf("composed ConfigMap = %v", o.State)
+	}
+	if Classify(o, "p/buckets", RoleManaged); o.State != Unknown {
+		t.Errorf("managed resource without conditions = %v", o.State)
+	}
+}

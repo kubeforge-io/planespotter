@@ -47,9 +47,13 @@ type kindEntry struct {
 
 // Index is safe for concurrent use.
 type Index struct {
-	mu      sync.RWMutex
-	kinds   map[string]*kindEntry
-	byUID   map[string]*semantics.Obj
+	mu    sync.RWMutex
+	kinds map[string]*kindEntry
+	byUID map[string]*semantics.Obj
+	byKey map[objKey]*semantics.Obj
+	// parents maps what a composite or claim references to the UID of the
+	// object referencing it.
+	parents map[objKey]string
 	ordered *btree.BTreeG[*semantics.Obj]
 	started time.Time
 	// discovered is set once the first pass over CRDs is complete. Before
@@ -61,6 +65,8 @@ func New() *Index {
 	return &Index{
 		kinds:   map[string]*kindEntry{},
 		byUID:   map[string]*semantics.Obj{},
+		byKey:   map[objKey]*semantics.Obj{},
+		parents: map[objKey]string{},
 		ordered: btree.NewG(32, less),
 		started: time.Now(),
 	}
@@ -111,9 +117,8 @@ func (ix *Index) DropKind(id string) {
 	if !ok {
 		return
 	}
-	for uid, o := range e.objs {
-		ix.ordered.Delete(o)
-		delete(ix.byUID, uid)
+	for _, o := range e.objs {
+		ix.unlink(o)
 	}
 	delete(ix.kinds, id)
 }
@@ -164,13 +169,12 @@ func (ix *Index) Put(id string, o *semantics.Obj) {
 		return
 	}
 	if old, ok := e.objs[o.UID]; ok {
-		ix.ordered.Delete(old)
+		ix.unlink(old)
 	}
 	e.objs[o.UID] = o
 	e.seen[o.UID] = e.epoch
 	e.Objects = len(e.objs)
-	ix.byUID[o.UID] = o
-	ix.ordered.ReplaceOrInsert(o)
+	ix.link(o)
 }
 
 // Delete removes an object.
@@ -184,9 +188,8 @@ func (ix *Index) Delete(id, uid string) {
 
 func (ix *Index) remove(e *kindEntry, uid string) {
 	if o, ok := e.objs[uid]; ok {
-		ix.ordered.Delete(o)
+		ix.unlink(o)
 		delete(e.objs, uid)
-		delete(ix.byUID, uid)
 	}
 	delete(e.seen, uid)
 	e.Objects = len(e.objs)

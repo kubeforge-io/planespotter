@@ -32,8 +32,15 @@ type Ingester struct {
 	// slots limits concurrent first syncs.
 	slots chan struct{}
 
+	// refKinds holds every kind a composite has referenced; refQueue feeds
+	// the ones not yet looked at to followComposed.
+	refKinds   sync.Map
+	refQueue   chan gvk
+	discovered chan struct{}
+	once       sync.Once
+
 	mu      sync.Mutex
-	workers map[string]*worker // by CRD name
+	workers map[string]*worker // by CRD name, or "composed:" and a kind ID
 }
 
 type worker struct {
@@ -49,7 +56,7 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 		o.PageSize = 500
 	}
 	g := &Ingester{c: c, ix: ix, log: log, opts: o, in: semantics.NewInterner(), workers: map[string]*worker{},
-		slots: make(chan struct{}, o.SyncConcurrency)}
+		slots: make(chan struct{}, o.SyncConcurrency), refQueue: make(chan gvk, 4096), discovered: make(chan struct{})}
 	g.streaming.Store(true)
 	return g
 }
@@ -57,6 +64,7 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 // Run follows CustomResourceDefinitions and, through them, every selected
 // kind. It returns when the context ends.
 func (g *Ingester) Run(ctx context.Context) {
+	go g.followComposed(ctx)
 	f := &follower[crd, *crd]{
 		c: g.c, path: "/apis/apiextensions.k8s.io/v1/customresourcedefinitions", pageSize: 100,
 		streaming: &g.streaming, sink: &crdSink{g: g, ctx: ctx},
@@ -166,7 +174,10 @@ func (s *crdSink) upsert(c *crd) {
 		s.g.stop(c.Metadata.Name)
 		return
 	}
-	s.g.start(s.ctx, c.Metadata.Name, k)
+	// A kind first followed because a composite referenced it is now known
+	// to be a Crossplane kind: follow all of it instead.
+	s.g.stop("composed:" + k.ID)
+	s.g.start(s.ctx, c.Metadata.Name, k, "/apis/"+k.Group+"/"+k.Version+"/"+k.Resource, "")
 }
 
 func (s *crdSink) remove(c *crd) { s.g.stop(c.Metadata.Name) }
@@ -175,7 +186,7 @@ func (s *crdSink) synced() {
 	s.g.mu.Lock()
 	var gone []string
 	for name := range s.g.workers {
-		if !s.listed[name] {
+		if !s.listed[name] && !strings.HasPrefix(name, "composed:") {
 			gone = append(gone, name)
 		}
 	}
@@ -185,6 +196,7 @@ func (s *crdSink) synced() {
 	}
 	s.listed = nil
 	s.g.ix.SetDiscovered()
+	s.g.once.Do(func() { close(s.g.discovered) })
 	s.g.log.Info("discovery complete", "kinds", s.g.ix.Status().KindTotal)
 }
 
@@ -193,7 +205,7 @@ func (s *crdSink) failed(err error) {
 }
 
 // start begins following a kind, or restarts it if its version or scope changed.
-func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind) {
+func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind, path, selector string) {
 	g.mu.Lock()
 	if w, ok := g.workers[crdName]; ok {
 		same := w.kind.ID == k.ID && w.kind.Version == k.Version && w.kind.Namespaced == k.Namespaced && w.kind.Role == k.Role
@@ -209,8 +221,7 @@ func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind) {
 	g.mu.Unlock()
 
 	g.ix.SetKind(k)
-	path := "/apis/" + k.Group + "/" + k.Version + "/" + k.Resource
-	f := &follower[slim, *slim]{c: g.c, path: path, pageSize: g.opts.PageSize, streaming: &g.streaming,
+	f := &follower[slim, *slim]{c: g.c, path: path, selector: selector, pageSize: g.opts.PageSize, streaming: &g.streaming,
 		sink: &kindSink{g: g, ctx: wctx, kind: k}}
 	go f.run(wctx)
 }
@@ -264,10 +275,13 @@ func (s *kindSink) release() {
 func (s *kindSink) upsert(in *slim) {
 	o := (*semantics.Slim)(in)
 	if o.Kind == "" { // lists of built-in types omit these on items
-		o.Kind, o.APIVersion = s.kind.Kind, s.kind.Group+"/"+s.kind.Version
+		o.Kind, o.APIVersion = s.kind.Kind, strings.TrimPrefix(s.kind.Group+"/"+s.kind.Version, "/")
 	}
 	p := semantics.Project(o, s.g.in)
-	p.KindID, p.Role = s.kind.ID, s.kind.Role
+	semantics.Classify(p, s.kind.ID, s.kind.Role)
+	if len(p.Refs) > 0 && s.kind.Role == semantics.RoleComposite {
+		s.g.noteRefs(s.ctx, p.Refs)
+	}
 	s.g.ix.Put(s.kind.ID, p)
 }
 

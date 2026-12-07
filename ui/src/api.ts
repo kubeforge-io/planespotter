@@ -44,3 +44,44 @@ export function getObjects(q: string, cursor?: string, signal?: AbortSignal) {
   if (cursor) p.set("cursor", cursor);
   return get<Page>(`/api/v1/objects?${p}`, signal);
 }
+
+export interface Condition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransition?: number;
+}
+
+export interface ObjectDetail extends Row {
+  conditions: Condition[];
+  labels?: Record<string, string>;
+  externalName?: string;
+  providerConfig?: string;
+  composition?: string;
+  revision?: string;
+  ancestors: Row[];
+}
+
+export type NodeState = Row["state"] | "missing" | "untracked";
+
+export interface TreeNode extends Omit<Row, "state"> {
+  state: NodeState;
+  parent: number;
+  missing?: string;
+  conditions?: Condition[];
+  descendants: number;
+  unready: number;
+}
+
+export interface Tree {
+  nodes: TreeNode[];
+  truncated: boolean;
+  maxNodes: number;
+  warnAbove: number;
+}
+
+export const getObject = (uid: string, signal?: AbortSignal) =>
+  get<ObjectDetail>(`/api/v1/objects/${encodeURIComponent(uid)}`, signal);
+export const getTree = (uid: string, signal?: AbortSignal) =>
+  get<Tree>(`/api/v1/objects/${encodeURIComponent(uid)}/tree`, signal);

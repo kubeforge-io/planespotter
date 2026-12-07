@@ -113,3 +113,48 @@ func TestStatus(t *testing.T) {
 		t.Errorf("status %+v", s)
 	}
 }
+
+func TestTreeAndAncestors(t *testing.T) {
+	ix := New()
+	for _, k := range []Kind{{ID: "x/claims", Group: "x", Kind: "App"}, {ID: "x/xapps", Group: "x", Kind: "XApp"}, {ID: "p/buckets", Group: "p", Kind: "Bucket"}} {
+		ix.SetKind(k)
+		ix.BeginSync(k.ID)
+	}
+	ref := func(av, kind, ns, name string) semantics.Ref {
+		return semantics.Ref{APIVersion: av, Kind: kind, Namespace: ns, Name: name}
+	}
+	ix.Put("x/claims", &semantics.Obj{UID: "c", APIVersion: "x/v1", Kind: "App", Namespace: "team", Name: "app",
+		Refs: []semantics.Ref{ref("x/v1", "XApp", "", "app-x")}})
+	// The composite is cluster-scoped; its refs name no namespace.
+	ix.Put("x/xapps", &semantics.Obj{UID: "x", APIVersion: "x/v1", Kind: "XApp", Name: "app-x", Refs: []semantics.Ref{
+		ref("p/v1beta1", "Bucket", "", "b1"), ref("p/v1beta1", "Bucket", "", "gone"), ref("v1", "Secret", "team", "conn"),
+		ref("other/v1", "Thing", "", "t"), ref("p/v1", "Bucket", "", ""), ref("x/v1", "App", "team", "app")}})
+	ix.Put("p/buckets", &semantics.Obj{UID: "b1", APIVersion: "p/v1", Kind: "Bucket", Name: "b1"})
+	for _, id := range []string{"x/claims", "x/xapps", "p/buckets"} {
+		ix.EndSync(id)
+	}
+
+	nodes, more, ok := ix.Tree("c", 100)
+	if !ok || more || len(nodes) != 6 {
+		t.Fatalf("tree: ok=%v more=%v nodes=%d", ok, more, len(nodes))
+	}
+	want := []string{"", "", "", MissingNotFound, MissingSecret, MissingNotFollowed}
+	for i, n := range nodes {
+		if n.Missing != want[i] || (n.Obj == nil) != (want[i] != "") {
+			t.Errorf("node %d: missing=%q obj=%v", i, n.Missing, n.Obj)
+		}
+	}
+	if nodes[2].Obj.UID != "b1" || nodes[2].Parent != 1 || nodes[1].Parent != 0 {
+		t.Errorf("shape: %+v", nodes)
+	}
+	if _, more, _ := ix.Tree("c", 3); !more {
+		t.Error("a capped tree must say there is more")
+	}
+	if a := ix.Ancestors("b1"); len(a) != 2 || a[0].UID != "x" || a[1].UID != "c" {
+		t.Errorf("ancestors = %v", a)
+	}
+	ix.Delete("x/xapps", "x")
+	if a := ix.Ancestors("b1"); len(a) != 0 {
+		t.Errorf("ancestors after delete = %v", a)
+	}
+}

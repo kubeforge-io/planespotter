@@ -39,6 +39,8 @@ func New(ix *index.Index, ui fs.FS, info Info) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"kinds": ix.Kinds()})
 	})
 	mux.HandleFunc("/api/v1/objects", func(w http.ResponseWriter, r *http.Request) { objects(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
 	})
@@ -134,9 +136,7 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		Next   string                    `json:"nextCursor,omitempty"`
 	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets}
 	for _, o := range res.Rows {
-		out.Rows = append(out.Rows, row{UID: o.UID, Role: o.Role, APIVersion: o.APIVersion, Kind: o.Kind,
-			Namespace: o.Namespace, Name: o.Name, State: o.State.String(), Ready: tri(o.Cond("Ready")),
-			Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Paused: o.Paused})
+		out.Rows = append(out.Rows, toRow(o))
 	}
 	if res.Next != nil {
 		raw, _ := json.Marshal(res.Next)

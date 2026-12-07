@@ -30,6 +30,9 @@ const (
 	RoleClaim     = "claim"
 	RoleProvider  = "providerconfig"
 	RoleCore      = "crossplane"
+	// RoleComposed is a kind that is not Crossplane's, followed because a
+	// composite composes it.
+	RoleComposed = "composed"
 )
 
 // Cond is one status condition.

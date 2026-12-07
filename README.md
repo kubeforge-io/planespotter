@@ -6,7 +6,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter w
 
 ## Status
 
-**Early.** The first slice works: run it on your machine against a kubeconfig and get a filterable list of every Crossplane resource with its health. There is no Helm chart yet.
+**Early.** The first slice works: run it on your machine against a kubeconfig and get a filterable list of every Crossplane resource with its health, and for any claim or composite a graph of what it composes with the resources that are not ready marked. There is no Helm chart yet.
 
 ```sh
 make build
@@ -19,8 +19,8 @@ It needs `get`, `list` and `watch` on CustomResourceDefinitions and on the Cross
 | Slice | What | State |
 | --- | --- | --- |
 | 1 | `planespotter local`: discovery, ingest, index, list page with health and facets | Done |
-| 2 | Composite tree and per-composite graph with unready resources highlighted | Next |
-| 3 | Helm chart: Deployment, read-only RBAC, Lease | |
+| 2 | Resource page: conditions, graph and tree of what a claim or composite composes, unready resources highlighted | Done |
+| 3 | Helm chart: Deployment, read-only RBAC, Lease | Next |
 | 4 | Faceted search at scale, error clusters, live updates | |
 
 | Where | What |

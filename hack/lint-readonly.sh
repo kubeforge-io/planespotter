@@ -14,7 +14,7 @@ if hits=$(grep -rnE "$pattern" --include='*.go' --exclude='*_test.go' cmd intern
   exit 1
 fi
 # The API server is reached through internal/kube only.
-if hits=$(grep -rnE 'http\.(NewRequest|NewRequestWithContext|Get)\(|\.Do\(' --include='*.go' --exclude='*_test.go' cmd internal | grep -v '^internal/kube/'); then
+if hits=$(grep -rnE 'http\.(NewRequest|NewRequestWithContext|Get|Head)\(|http\.(Client|DefaultClient|DefaultTransport)\b' --include='*.go' --exclude='*_test.go' cmd internal | grep -v '^internal/kube/'); then
   echo "read-only lint: outbound HTTP outside internal/kube:" >&2
   echo "$hits" >&2
   exit 1

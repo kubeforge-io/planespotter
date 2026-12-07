@@ -54,3 +54,59 @@ td.msg { color: var(--dim); }
 .state.paused { margin-left: 6px; color: var(--dim); font-weight: 400; }
 .empty { color: var(--dim); padding: 24px; text-align: center; }
 .more { margin-top: 12px; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 a { color: inherit; }
+.dim { color: var(--dim); }
+.name { font-family: ui-monospace, monospace; }
+.detail { padding: 10px 16px 24px; }
+.crumbs { color: var(--dim); margin-bottom: 8px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--warn); }
+.dot.healthy { background: var(--ok); } .dot.unhealthy { background: var(--bad); }
+.title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.title h2 { margin: 0; font-size: 17px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 8px 0; }
+.facts dt { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.facts dd { margin: 0; font-family: ui-monospace, monospace; }
+table.conditions { table-layout: auto; margin: 8px 0 16px; }
+table.conditions td.wrap { white-space: normal; color: var(--dim); }
+table.conditions.compact { border: 0; background: none; }
+table.conditions.compact td { padding: 2px 8px 2px 0; border: 0; }
+.toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+.tabs button { border-radius: 0; margin-right: -1px; padding: 4px 12px; }
+.tabs button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.warn { color: var(--warn); }
+.split { display: flex; gap: 12px; align-items: flex-start; }
+.canvas { flex: 1; min-width: 0; max-height: calc(100vh - 150px); overflow: auto; background: var(--panel); border: 1px solid var(--line); }
+.inspect { width: 300px; flex: none; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); position: sticky; top: 8px; }
+.inspect h3 { margin: 0 0 4px; font-size: 14px; }
+.inspect p { margin: 4px 0; overflow-wrap: anywhere; }
+.inspect .summary { color: var(--bad); }
+svg { display: block; }
+.edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.edge.hot { stroke: var(--bad); }
+.node { cursor: pointer; }
+.node .box { fill: var(--bg); stroke: var(--line); }
+.node.sel .box { stroke: var(--accent); stroke-width: 2; }
+.node .stripe { fill: var(--warn); }
+.node.healthy .stripe { fill: var(--ok); }
+.node.unhealthy .stripe, .node.missing .stripe { fill: var(--bad); }
+.node.untracked .stripe { fill: var(--dim); }
+.node.unhealthy .box, .node.missing .box { stroke: var(--bad); }
+.node text { fill: var(--text); font-size: 12px; }
+.node text.kind { fill: var(--dim); font-size: 10.5px; }
+.node text.label { font-family: ui-monospace, monospace; }
+.node.folded rect { fill: none; stroke: var(--line); stroke-dasharray: 4 3; }
+.node.folded text { fill: var(--dim); }
+.toggle circle { fill: var(--panel); stroke: var(--dim); }
+.toggle text { font-size: 12px; fill: var(--text); }
+.treetable { border: 0; }
+.treetable th:nth-child(1) { width: 45%; } .treetable th:nth-child(2) { width: 90px; }
+.treetable th:nth-child(3), .treetable th:nth-child(4) { width: 66px; }
+.treetable tr { cursor: pointer; }
+.treetable tr.sel { background: var(--bg); box-shadow: inset 3px 0 var(--accent); }
+.treetable tr.folded td { color: var(--dim); }
+.caret { border: 0; background: none; padding: 0 4px; width: 20px; }
+.pill { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--bad); color: var(--panel); font-size: 11px; }
+.state.missing { color: var(--bad); } .state.untracked { color: var(--dim); }

@@ -100,3 +100,59 @@ func TestBadInput(t *testing.T) {
 		t.Errorf("deep link = %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 }
+
+func TestObjectAndTree(t *testing.T) {
+	ix := index.New()
+	ix.SetKind(index.Kind{ID: "x/xapps", Group: "x", Kind: "XApp"})
+	ix.SetKind(index.Kind{ID: "g/buckets", Group: "g", Kind: "Bucket"})
+	ix.BeginSync("x/xapps")
+	ix.BeginSync("g/buckets")
+	ix.Put("x/xapps", &semantics.Obj{UID: "x", APIVersion: "x/v1", Kind: "XApp", Name: "app", State: semantics.Unhealthy, Refs: []semantics.Ref{
+		{APIVersion: "g/v1", Kind: "Bucket", Name: "ok"}, {APIVersion: "g/v1", Kind: "Bucket", Name: "bad"},
+		{APIVersion: "g/v1", Kind: "Bucket", Name: "gone"}, {APIVersion: "v1", Kind: "Secret", Namespace: "n", Name: "s"}}})
+	ix.Put("g/buckets", &semantics.Obj{UID: "ok", APIVersion: "g/v1", Kind: "Bucket", Name: "ok", State: semantics.Healthy})
+	ix.Put("g/buckets", &semantics.Obj{UID: "bad", APIVersion: "g/v1", Kind: "Bucket", Name: "bad", State: semantics.Unhealthy, Summary: "boom",
+		Conditions: []semantics.Cond{{Type: "Ready", Status: 0, Reason: "Unavailable"}}})
+	ix.EndSync("x/xapps")
+	ix.EndSync("g/buckets")
+	s := httptest.NewServer(New(ix, fstest.MapFS{}, Info{}))
+	defer s.Close()
+
+	var tree struct {
+		Nodes []struct {
+			Name, State          string
+			Parent               int
+			Descendants, Unready int
+			Conditions           []struct{ Type, Status string }
+		}
+	}
+	resp, _ := http.Get(s.URL + "/api/v1/objects/x/tree")
+	json.NewDecoder(resp.Body).Decode(&tree)
+	resp.Body.Close()
+	if len(tree.Nodes) != 5 || tree.Nodes[0].Descendants != 4 || tree.Nodes[0].Unready != 2 {
+		t.Fatalf("tree = %+v", tree.Nodes)
+	}
+	states := ""
+	for _, n := range tree.Nodes[1:] {
+		states += n.State + " "
+	}
+	if states != "healthy unhealthy missing untracked " {
+		t.Errorf("states = %q", states)
+	}
+	if c := tree.Nodes[2].Conditions; len(c) != 1 || c[0].Status != "False" || tree.Nodes[1].Conditions != nil {
+		t.Errorf("conditions travel with unhealthy nodes only: %+v", tree.Nodes)
+	}
+
+	var d struct{ Ancestors []struct{ UID string } }
+	resp, _ = http.Get(s.URL + "/api/v1/objects/bad")
+	json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if len(d.Ancestors) != 1 || d.Ancestors[0].UID != "x" {
+		t.Errorf("ancestors = %+v", d.Ancestors)
+	}
+	resp, _ = http.Get(s.URL + "/api/v1/objects/nope/tree")
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Errorf("unknown object = %d", resp.StatusCode)
+	}
+}
