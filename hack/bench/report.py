@@ -164,7 +164,7 @@ def tables(d):
             t["layout_cluster"] = table(["One drawing of a whole cluster", ""], [
                 ["Nodes", num(w["nodes"])], ["Tidy-tree layout (ms)", num(w["d3_tidy_tree_ms"])],
                 ["JSON payload (MiB)", num(w["json_payload_mib"], 1)],
-                ["Drawing height at 44 px per node (px)", num(w["drawing_height_px"])]])
+                ["Drawing height at 52 px per row (px)", num(w["drawing_height_px"])]])
 
     s = load(d, "ssar.json")
     if s:

@@ -26,7 +26,7 @@ For a whole-cluster map, yes, but not where one might expect:
 | Nodes | 100,001 |
 | Tidy-tree layout | 42 ms |
 | JSON payload | 12.2 MiB |
-| Drawing height at 44 px per node | 5.2 million px |
+| Drawing height at 52 px per row | 5.2 million px |
 
 Layout is cheap. The payload is heavy but workable. The drawing is the problem: fitted to a screen, each node is a fraction of a pixel, and zoomed in far enough to read, the user sees one composite, which is the rooted view they could have opened directly. A whole-cluster node map costs WebGL-class rendering work and answers no question that the error clusters, the search and the per-composite graph do not answer better.
 
