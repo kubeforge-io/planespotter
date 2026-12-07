@@ -93,6 +93,9 @@ export interface Tree {
   warnAbove: number;
 }
 
+// getFacets counts what matches a query by state, role, kind and namespace.
+export const getFacets = (q: string, signal?: AbortSignal) => get<Page>(`/api/v1/objects?${new URLSearchParams({ q, limit: "1" })}`, signal);
+
 export const getObject = (uid: string, signal?: AbortSignal) =>
   get<ObjectDetail>(`/api/v1/objects/${encodeURIComponent(uid)}`, signal);
 export const getTree = (uid: string, signal?: AbortSignal) =>

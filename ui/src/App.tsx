@@ -56,7 +56,14 @@ export function App() {
     <div className="app">
       <header>
         <h1>
-          <Link to="/">Planespotter</Link>
+          <Link to="/">
+            <svg className="logo" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.5" />
+              <path d="M10 1v4M10 15v4M1 10h4M15 10h4" />
+              <circle className="pip" cx="10" cy="10" r="2" />
+            </svg>
+            Planespotter
+          </Link>
         </h1>
         <span className="cluster">{status?.cluster}</span>
         <nav>

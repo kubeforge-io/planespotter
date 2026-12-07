@@ -33,15 +33,17 @@ export function Enum({ v, tone = "neutral", title }: { v: string; tone?: "neutra
 export const Cond = ({ v }: { v: string }) =>
   v ? <Enum v={v} tone={v === "True" ? "plain" : v === "False" ? "bad" : "warn"} /> : <span className="none">–</span>;
 
-// Bar shows a share of a whole that is not ready. The ready part is the
-// neutral track: colour is spent only on what is wrong. The figures are
+// Bar is one whole split into what is ready and what is not. Its length
+// is the whole against the largest in its list, so a column of bars shows
+// both how much there is and how much of it is unwell. The figures are
 // always written beside it; the bar is for comparing rows at a glance.
 export function Bar({ total, bad, scale = total }: { total: number; bad: number; scale?: number }) {
-  const pct = (n: number) => `${scale > 0 ? Math.max(n > 0 ? 1.5 : 0, (n / scale) * 100) : 0}%`;
+  const label = `${(total - bad).toLocaleString()} ready, ${bad.toLocaleString()} not ready`;
   return (
-    <span className="bar" role="img" aria-label={`${bad.toLocaleString()} of ${total.toLocaleString()} not ready`} title={`${bad.toLocaleString()} of ${total.toLocaleString()} not ready`}>
-      <span className="whole" style={{ width: pct(total) }}>
-        {bad > 0 && <i style={{ width: `${Math.max(1.5, (bad / total) * 100)}%` }} />}
+    <span className="bar" role="img" aria-label={label} title={label}>
+      <span className="whole" style={{ width: `${scale > 0 ? Math.max(2, (total / scale) * 100) : 0}%` }}>
+        {total - bad > 0 && <i className="good" style={{ flexGrow: total - bad }} />}
+        {bad > 0 && <i className="bad" style={{ flexGrow: bad }} />}
       </span>
     </span>
   );
