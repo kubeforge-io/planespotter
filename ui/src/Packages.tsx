@@ -1,5 +1,5 @@
 import { getPackages, type Package } from "./api";
-import { Cond, Counts, ObjectLink, PageHead, Table } from "./parts";
+import { Cond, Counts, ObjectLink, PageHead, Section, Table } from "./parts";
 import { useLive } from "./useLive";
 
 const GROUPS: { kind: string; title: string; hint: string }[] = [
@@ -32,9 +32,7 @@ export function Packages() {
         const provider = g.kind === "Provider", fn = g.kind === "Function";
         const cols = ["24%", 110, 86, 86, ...(provider ? [64, 210] : fn ? [120] : []), 0];
         return (
-          <section key={g.kind}>
-            <h3>{g.title} <span className="dim">{rows.length}</span></h3>
-            <p className="dim">{g.hint}</p>
+          <Section key={g.kind} title={`${g.title} · ${rows.length}`} hint={g.hint}>
             <Table min={900} cols={cols}>
               <thead>
                 <tr>
@@ -71,7 +69,7 @@ export function Packages() {
                 );
               })}
             </Table>
-          </section>
+          </Section>
         );
       })}
     </div>

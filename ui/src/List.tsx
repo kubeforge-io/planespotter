@@ -132,7 +132,7 @@ export function List(_: { status: Status | null }) {
             {page ? `${page.total.toLocaleString()} resources` : "Loading"}
             {page && rows.length < page.total ? `, showing ${rows.length.toLocaleString()}` : ""}
           </p>
-          <Table min={980} cols={[112, "15%", "10%", "22%", 72, 62, 64, 0, 52]}>
+          <Table min={980} cols={[116, "15%", "10%", "22%", 86, 78, 70, 0, 62]}>
             <thead>
               <tr>
                 <th>State</th>

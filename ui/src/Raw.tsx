@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getEvents, getYAML, type KubeEvent, type RawObject } from "./api";
-import { Ago, Copy, Table } from "./parts";
+import { Ago, Copy, Enum, Table } from "./parts";
 
 // Yaml shows the object as the API server holds it now. It is fetched when
 // opened and again whenever the object's resourceVersion moves.
@@ -102,7 +102,7 @@ export function Events({ uid, resourceVersion }: { uid: string; resourceVersion:
   if (data.events.length === 0)
     return <p className="empty">No events. Kubernetes keeps them for about an hour, so a resource that has been quiet has none.</p>;
   return (
-    <Table min={900} cols={[88, 84, "18%", 0, 64, "20%"]}>
+    <Table min={900} cols={[92, 96, "18%", 0, 72, "20%"]}>
       <thead>
         <tr>
           <th>Last seen</th>
@@ -117,8 +117,8 @@ export function Events({ uid, resourceVersion }: { uid: string; resourceVersion:
         {data.events.map((e, i) => (
           <tr key={i}>
             <td><Ago t={e.last} suffix=" ago" /></td>
-            <td className={e.type === "Warning" ? "bad" : ""}>{e.type}</td>
-            <td title={e.reason}>{e.reason}</td>
+            <td><Enum v={e.type} tone={e.type === "Warning" ? "warn" : "plain"} /></td>
+            <td className="reason" title={e.reason}>{e.reason}</td>
             <td className="wrap">{e.message}</td>
             <td className="num">{e.count}</td>
             <td className="dim" title={e.source}>{e.source}</td>

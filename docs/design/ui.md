@@ -14,12 +14,26 @@ Every view was reviewed three times, once for each of the people who have to be 
 
 ## Rules
 
+- **Quiet when well, loud when not.** A healthy row is a green dot and grey words; `True` is grey. Red, bold and filled chips are spent only on what is wrong, so on a page of a hundred rows the eye lands on the three that matter. This is what gives a dense page its structure.
 - **Colour means state.** Green, red and amber are used for health and nothing else. Links are the one other colour.
-- **Identifiers are monospace.** Names, groups, images and versions: anything that is compared character by character or copied.
+- **Three kinds of text, three looks.** Prose is the sans face. Names and other identifiers that are compared character by character or copied (names, groups, images) are monospace. Enums, values from a fixed set the API defines (`True`, `Namespaced`, `Warning`, `v1beta1`, a condition's reason), are monospace and, where they stand as a value of a field, sit on a chip. A reader can tell at a glance whether a word is a name someone chose, a value Kubernetes defines, or a sentence.
+- **Three levels of heading and no more.** The page title, section titles with a one-line hint beside them, and small-caps field labels.
 - **One line per row.** A cell truncates and carries its full text as a tooltip. The exceptions are messages, which wrap under their row at full width, because provider errors are long and a narrow column turns them into a ribbon.
 - **Tables do not squeeze.** Each has a minimum width and scrolls sideways on its own below it.
 - **Empty is shown as empty.** A dash for a field that has no value, so a blank cell never means "not loaded".
 - **Tabs switch what is shown, segments switch how.** YAML and Events are tabs; Graph and Tree are a segment.
+
+## Charts
+
+Charts are on Overview, where the question is "how much, and where", and nowhere a number in a table already answers it.
+
+- **Headline tiles** for the three workload totals and packages: the number, a bar, and the share not ready in words.
+- **Meter lists** for managed resources by provider and composites by API: one row per name, bars aligned, figures beside each bar. Sorted by how many are not ready.
+- **Ranked bars** under each count in the errors table.
+
+Every bar is the same mark: a neutral track for the whole and a red fill for the part that is not ready. The ready part has no colour of its own, so the bars do not depend on telling red from green, and a fully healthy row is plain grey. The figures are always written beside the bar; the bar is for comparing rows, the number for reading.
+
+There is no cluster-wide node graph. The graph of one composite and what it composes stays where it is useful, on that composite's page.
 
 ## Column widths
 

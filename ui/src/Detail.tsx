@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
-import { Ago, Cond, Copy, Counts, group, ObjectLink, roleName, State, Table } from "./parts";
+import { Ago, Cond, Copy, Counts, Enum, group, ObjectLink, roleName, Section, State, Table } from "./parts";
 import { Events, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
@@ -93,10 +93,14 @@ export function Detail({ uid }: { uid: string }) {
         </h2>
         <Copy text={obj.name} label="Copy name" />
       </div>
-      <p className="meta">
-        {roleName(obj.role)} · {group(obj.apiVersion)} · {obj.apiVersion.split("/").pop()}
-        {obj.namespace ? ` · namespace ${obj.namespace}` : " · cluster-scoped"} · created <Ago t={obj.created} suffix=" ago" />
-      </p>
+      <div className="facts">
+        <Fact k="Role"><Enum v={roleName(obj.role)} /></Fact>
+        <Fact k="API group"><span className="mono">{group(obj.apiVersion)}</span></Fact>
+        <Fact k="Version"><Enum v={obj.apiVersion.split("/").pop()!} /></Fact>
+        <Fact k="Scope">{obj.namespace ? <span className="mono">{obj.namespace}</span> : <Enum v="cluster" />}</Fact>
+        <Fact k="Created"><Ago t={obj.created} suffix=" ago" /></Fact>
+        {obj.externalName && <Fact k="External name"><span className="mono">{obj.externalName}</span></Fact>}
+      </div>
       {error && <p className="error">{error}</p>}
 
       {obj.state === "deleting" && (
@@ -117,13 +121,9 @@ export function Detail({ uid }: { uid: string }) {
       )}
 
       <div className="summary">
-        <section>
-          <h3>
-            Conditions
-            {obj.error && <Link to={listPath(`error:${obj.error}`)} className="aside">Every resource failing this way</Link>}
-          </h3>
+        <Section title="Conditions" aside={obj.error ? <Link to={listPath(`error:${obj.error}`)}>Every resource failing this way</Link> : undefined}>
           <Conditions list={obj.conditions} />
-        </section>
+        </Section>
         <Related obj={obj} />
       </div>
 
@@ -180,7 +180,7 @@ export function Detail({ uid }: { uid: string }) {
                       <tr key={c.type}>
                         <td>{c.type}</td>
                         <td><Cond v={c.status} /></td>
-                        <td className="dim">{c.reason}</td>
+                        <td className="reason dim">{c.reason}</td>
                         <td className="dim"><Ago t={c.lastTransition} /></td>
                       </tr>
                     ))}
@@ -209,7 +209,7 @@ export function Detail({ uid }: { uid: string }) {
 function Conditions({ list }: { list: Condition[] }) {
   if (list.length === 0) return <p className="dim">This kind reports no conditions.</p>;
   return (
-    <Table cols={["28%", 84, 0, 64]}>
+    <Table cols={["28%", 92, 0, 70]}>
       <thead>
         <tr>
           <th>Type</th>
@@ -223,7 +223,7 @@ function Conditions({ list }: { list: Condition[] }) {
           <tr className={c.message ? "has-sub" : ""}>
             <td>{c.type}</td>
             <td><Cond v={c.status} /></td>
-            <td title={c.reason}>{c.reason}</td>
+            <td className="reason" title={c.reason}>{c.reason}</td>
             <td className="dim"><Ago t={c.lastTransition} /></td>
           </tr>
           {c.message && (
@@ -297,7 +297,7 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
 
 function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProps & { placed: Placed[] }) {
   return (
-    <Table className="click" min={760} cols={["42%", 112, 76, 66, 0]}>
+    <Table className="click" min={760} cols={["42%", 116, 86, 78, 0]}>
       <thead>
         <tr>
           <th>Resource</th>
@@ -343,12 +343,10 @@ function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProp
 // it was made from, what it depends on, what depends on it.
 function Related({ obj }: { obj: ObjectDetail }) {
   const facts: [string, string][] = [];
-  if (obj.externalName) facts.push(["External name", obj.externalName]);
   if (obj.package) facts.push(["Package", obj.package]);
   if (obj.related.length === 0 && obj.links.length === 0 && facts.length === 0) return null;
   return (
-    <section>
-      <h3>In Crossplane</h3>
+    <Section title="In Crossplane" hint="What this object hangs together with">
       <dl className="kv">
         {obj.related.map((r, i) => (
           <Pair key={`r${i}`} k={r.label}>
@@ -367,7 +365,16 @@ function Related({ obj }: { obj: ObjectDetail }) {
           </Pair>
         ))}
       </dl>
-    </section>
+    </Section>
+  );
+}
+
+function Fact({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <span>
+      <span className="label">{k}</span>
+      {children}
+    </span>
   );
 }
 

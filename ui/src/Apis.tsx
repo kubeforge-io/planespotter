@@ -1,5 +1,5 @@
 import { getApis } from "./api";
-import { Cond, Counts, ObjectLink, PageHead, Table } from "./parts";
+import { Cond, Counts, Enum, ObjectLink, PageHead, Table } from "./parts";
 import { useLive } from "./useLive";
 
 // Apis lists what the platform offers: each definition with the kinds it
@@ -13,7 +13,7 @@ export function Apis() {
   return (
     <div className="page">
       <PageHead title="APIs" hint={`${data.apis.length} composite resource definitions: what this platform offers, what implements each, and how much of it exists`} />
-      <Table min={claims ? 1460 : 1140} cols={[170, 0, 124, 108, 164, ...(claims ? [150, 164] : []), 214, 130]}>
+      <Table min={claims ? 1460 : 1140} cols={[170, 0, 140, 116, 164, ...(claims ? [150, 164] : []), 214, 130]}>
         <thead>
           <tr>
             <th>Kind</th>
@@ -32,9 +32,9 @@ export function Apis() {
             <tr key={a.uid}>
               <td><ObjectLink o={{ ...a, name: a.xrKind }} kind={false} /></td>
               <td title={`${a.group} ${a.versions?.join(", ") ?? ""}`}>
-                <span className="mono">{a.group}</span> <span className="dim">{a.versions?.join(", ")}</span>
+                <span className="mono">{a.group}</span> <span className="enum plain">{a.versions?.join(", ")}</span>
               </td>
-              <td>{a.scope || "Cluster"}</td>
+              <td><Enum v={a.scope || "Cluster"} /></td>
               <td><Cond v={a.established} /></td>
               <td><Counts c={a.composites} q={`kind:${a.xrKind} group:${a.group}`} /></td>
               {claims && <td title={a.claimKind}>{a.claimKind || <span className="none">–</span>}</td>}

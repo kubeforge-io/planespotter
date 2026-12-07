@@ -7,7 +7,7 @@ import { useLive } from "./useLive";
 // the count leads because it says where to start.
 export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
   return (
-    <Table min={720} cols={[96, 0, "24%"]}>
+    <Table min={720} cols={[120, 0, "24%"]}>
       <thead>
         <tr>
           <th className="num">Resources</th>
@@ -17,11 +17,13 @@ export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
       </thead>
       <tbody>
         {clusters.map((c) => {
+          const max = Math.max(...clusters.map((x) => x.count));
           const kinds = Object.entries(c.kinds).sort((a, b) => b[1] - a[1]);
           return (
             <tr key={c.id}>
               <td className="num">
                 <Link to={listPath(`error:${c.id}`)} title="List these resources">{c.count.toLocaleString()}</Link>
+                <span className="errbar" style={{ width: `${Math.max(4, (c.count / max) * 100)}%` }} />
               </td>
               <td className="wrap">{c.message}</td>
               <td className="wrap dim">
