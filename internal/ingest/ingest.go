@@ -123,6 +123,17 @@ func (c *crd) role() string {
 	if strings.HasSuffix(c.Spec.Names.Kind, "ProviderConfigUsage") {
 		return ""
 	}
+	// A function's package installs the schema of its input as a CRD, so
+	// that a composition step can be validated. No object of it ever
+	// exists, and Crossplane grants nobody access to it.
+	if strings.HasSuffix(c.Spec.Group, ".fn.crossplane.io") {
+		return ""
+	}
+	for _, o := range c.Metadata.OwnerReferences {
+		if o.Kind == "Function" || o.Kind == "FunctionRevision" {
+			return ""
+		}
+	}
 	for _, cat := range c.Spec.Names.Categories {
 		switch cat {
 		case "managed":

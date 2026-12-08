@@ -1,50 +1,152 @@
 package semantics
 
-// gating lists the condition types where False means the object is not
-// working, in the order their messages are preferred. Synced comes first:
-// when a resource cannot sync, that message is the root cause and Ready=False
-// is its consequence.
-//
-// Ready and Synced cover composites, claims and managed resources. Healthy
-// and Installed cover packages and their revisions. Established covers
-// definitions.
-var gating = []string{"Synced", "Ready", "Healthy", "Installed", "Established"}
+import "strings"
+
+// Health follows Crossplane's own rules: each kind says how it is doing
+// through its own condition types, and a few reasons mean "False on
+// purpose". The types and reasons are those of crossplane/crossplane's
+// apis/*/conditions.go.
+
+// Condition types that decide health, in the order their messages are
+// preferred. Synced comes first: when a resource cannot sync, that message
+// is the root cause and Ready=False is its consequence.
+var (
+	// Claims, composites and managed resources.
+	gatesWorkload = []string{"Synced", "Ready"}
+	// Provider, Function, Configuration.
+	gatesPackage = []string{"Installed", "Healthy"}
+	// Their revisions. RuntimeActive is not here: it is False while a
+	// provider waits, scaled to zero, for its first activated resource.
+	// Healthy is what Crossplane before 1.17 reported on a revision.
+	gatesRevision = []string{"RevisionHealthy", "RuntimeHealthy", "Healthy"}
+	// The Lock records whether package dependencies resolved.
+	gatesLock = []string{"Resolved"}
+	// CompositeResourceDefinition and ManagedResourceDefinition. Offered
+	// is not here: a definition without a claim offers nothing.
+	gatesDefinition = []string{"Established", "Healthy"}
+	// Composition revisions and the three kinds of operation.
+	gatesPipeline  = []string{"ValidPipeline"}
+	gatesOperation = []string{"Synced", "ValidPipeline", "Succeeded", "Scheduling", "Watching"}
+	// Anything else of Crossplane's, and kinds this file does not know yet.
+	gatesAny = []string{"Synced", "Ready", "Healthy", "Installed", "Established"}
+)
+
+// onPurpose are the reasons for a False condition that report a choice, not
+// a failure. Inactive ones make the object Inactive; a pause leaves its
+// state to the other conditions.
+var onPurpose = map[string]State{
+	"InactiveManagedResource": Inactive, // a ManagedResourceDefinition nobody activated
+	"InactivePackageRevision": Inactive, // a revision that is not the current one
+	"ReconcilePaused":         Unknown,  // crossplane.io/paused
+	"WatchPaused":             Unknown,
+	"SchedulePaused":          Unknown,
+}
+
+func apiGroup(apiVersion string) string {
+	g, _, ok := strings.Cut(apiVersion, "/")
+	if !ok {
+		return ""
+	}
+	return g
+}
+
+func gates(o *Obj) []string {
+	switch o.Role {
+	case RoleCore:
+	case RoleComposed, RoleProvider:
+		return gatesAny
+	default:
+		return gatesWorkload
+	}
+	switch apiGroup(o.APIVersion) {
+	case "pkg.crossplane.io":
+		switch {
+		case strings.HasSuffix(o.Kind, "Revision"):
+			return gatesRevision
+		case o.Kind == "Lock":
+			return gatesLock
+		case o.Kind == "Provider" || o.Kind == "Function" || o.Kind == "Configuration":
+			return gatesPackage
+		}
+		return nil // runtime and image configs report nothing
+	case "apiextensions.crossplane.io":
+		switch o.Kind {
+		case "CompositeResourceDefinition", "ManagedResourceDefinition":
+			return gatesDefinition
+		case "Composition", "CompositionRevision":
+			return gatesPipeline
+		}
+	case "ops.crossplane.io":
+		return gatesOperation
+	}
+	return gatesAny
+}
 
 // health derives an object's state and, when unhealthy, the message to show.
 func health(o *Obj) (State, string) {
 	if o.Deleting {
 		return Deleting, ""
 	}
-	state := Unknown
-	for _, typ := range gating {
+	inactive := o.Core != nil && o.Core.DesiredState == "Inactive"
+	for _, typ := range gates(o) {
 		c := o.Cond(typ)
-		if c == nil {
+		if c == nil || c.Status != 0 {
 			continue
 		}
-		switch c.Status {
-		case 0:
-			msg := c.Message
-			if msg == "" {
-				msg = c.Type + "=False: " + c.Reason
-			}
-			return Unhealthy, msg
-		case 1:
-			state = Healthy
+		if s, ok := onPurpose[c.Reason]; ok {
+			inactive = inactive || s == Inactive
+			continue
+		}
+		msg := c.Message
+		if msg == "" {
+			msg = c.Type + "=False: " + c.Reason
+		}
+		return Unhealthy, msg
+	}
+	if inactive {
+		return Inactive, ""
+	}
+	switch o.Role {
+	case RoleComposed, RoleCore, RoleProvider:
+	default:
+		// Nothing is wrong, but only Ready=True says a claim, composite or
+		// managed resource is there. Without it the resource is still
+		// being created, or nothing has reconciled it yet.
+		if c := o.Cond("Ready"); c == nil || c.Status != 1 {
+			return Unknown, ""
 		}
 	}
-	// Some objects report no conditions at all, and never will: a ConfigMap
-	// a composite composes, a Composition, a ProviderConfig. That they exist
-	// is all there is to know, so they are not counted as problems. A
-	// managed resource, composite or claim without conditions is different:
-	// nothing has reconciled it yet.
-	if state == Unknown && len(o.Conditions) == 0 {
-		switch o.Role {
-		case RoleComposed, RoleCore, RoleProvider:
-			return Healthy, ""
-		}
-	}
-	return state, ""
+	// Everything else is well unless it says otherwise. Many kinds report
+	// no conditions at all and never will: a Composition, a ProviderConfig,
+	// a ConfigMap a composite composes. That they exist is all there is to
+	// know.
+	return Healthy, ""
 }
+
+// Category places an object in Crossplane's model, more finely than its
+// role: what Crossplane itself is made of splits into packages, the APIs
+// built from them, and the rest.
+func Category(o *Obj) string {
+	if o.Role != RoleCore {
+		return o.Role
+	}
+	switch apiGroup(o.APIVersion) {
+	case "pkg.crossplane.io":
+		return CategoryPackage
+	case "apiextensions.crossplane.io":
+		switch o.Kind {
+		case "CompositeResourceDefinition", "Composition", "CompositionRevision", "ManagedResourceDefinition", "ManagedResourceActivationPolicy":
+			return CategoryAPI
+		}
+	}
+	return RoleCore
+}
+
+// The categories that are not also roles.
+const (
+	CategoryPackage = "package"
+	CategoryAPI     = "api"
+)
 
 // Classify records what kind an object is of, and derives its state again,
 // because the role decides how an object without conditions is read.

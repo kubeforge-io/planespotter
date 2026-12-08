@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/kubeforge-io/planespotter/internal/query"
@@ -196,7 +197,8 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 	ix.ordered.Ascend(func(o *semantics.Obj) bool { all = append(all, o); return true })
 
 	queries := []string{"", "state:unhealthy", "kind:bucket kind:Queue ns:team-a", "-role:managed ready:false", "group:a.io -state:healthy",
-		"res-01", "label:team=a -label:team=b state:unknown", "-res-1 kind:XApp", "error:e1", "-error:e1 state:unhealthy", "ns:nope", "group:b.io name:res-2 -ready:unknown"}
+		"res-01", "label:team=a -label:team=b state:unknown", "-res-1 kind:XApp", "error:e1", "-error:e1 state:unhealthy", "ns:nope", "group:b.io name:res-2 -ready:unknown",
+		"namespace:team-a category:managed", "-category:composite state:unhealthy state:unknown"}
 	for _, s := range queries {
 		q, err := query.Parse(s)
 		if err != nil {
@@ -208,7 +210,7 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 		for _, o := range all {
 			if m.Match(o) {
 				want = append(want, o.UID)
-				kinds[o.Kind]++
+				kinds[semantics.Category(o)+"/"+o.Kind]++
 			}
 		}
 		var got []string
@@ -244,5 +246,61 @@ func TestErrorClustersFollowObjects(t *testing.T) {
 	ix.Delete("k", "1")
 	if c, n := ix.Errors(10); n != 1 || c[0].ID != "e2" {
 		t.Fatalf("clusters after recovery = %+v", c)
+	}
+}
+
+// Values is what a filter offers while it is typed: the values a key has
+// among what the rest of the filter selects.
+func TestValuesSuggestWithinTheFilter(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	add := func(uid, kind, ns, name, role string, labels ...semantics.KV) {
+		ix.Put("k", &semantics.Obj{UID: uid, APIVersion: "a.io/v1", Kind: kind, Namespace: ns, Name: name, Role: role, State: semantics.Healthy, Labels: labels})
+	}
+	add("1", "Bucket", "team-a", "logs", "managed", semantics.KV{K: "env", V: "prod"})
+	add("2", "Bucket", "team-a", "media", "managed", semantics.KV{K: "env", V: "dev"})
+	add("3", "Bucket", "team-b", "logs-b", "managed")
+	add("4", "XApp", "steam", "app", "composite")
+	values := func(q, key, part string) string {
+		parsed, err := query.Parse(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range ix.Values(parsed, key, part, 10) {
+			out = append(out, fmt.Sprint(v.Value, ":", v.Count))
+		}
+		return strings.Join(out, " ")
+	}
+	for _, tc := range []struct{ q, key, part, want string }{
+		{"", "ns", "", "team-a:2 steam:1 team-b:1"},
+		{"", "ns", "team", "team-a:2 team-b:1 steam:1"}, // a prefix comes before a match inside
+		{"kind:Bucket", "ns", "", "team-a:2 team-b:1"},  // narrowed by the rest of the filter
+		{"", "kind", "bu", "Bucket:3"},                  // as written, found without case
+		{"ns:team-a", "name", "lo", "logs:1"},
+		{"", "category", "", "managed:3 composite:1"},
+		{"", "label", "e", "env:2"},
+		{"", "label", "env=", "env=dev:1 env=prod:1"},
+		{"ns:nope", "kind", "", ""},
+	} {
+		if got := values(tc.q, tc.key, tc.part); got != tc.want {
+			t.Errorf("values(%q, %s, %q) = %q, want %q", tc.q, tc.key, tc.part, got, tc.want)
+		}
+	}
+}
+
+// What is switched off on purpose is not counted as unready.
+func TestCountLeavesOutInactive(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	for i, st := range []semantics.State{semantics.Healthy, semantics.Unhealthy, semantics.Unknown, semantics.Inactive, semantics.Deleting} {
+		ix.Put("k", &semantics.Obj{UID: fmt.Sprint(i), Kind: "K", Name: fmt.Sprint(i), State: st})
+	}
+	if total, unready := ix.Count(query.Query{}); total != 5 || unready != 2 {
+		t.Errorf("count = %d, %d unready; want 5, 2", total, unready)
+	}
+	q, _ := query.Parse(NotReady)
+	if n := ix.Query(q, nil, 0).Total; n != 2 {
+		t.Errorf("%s selects %d, want 2", NotReady, n)
 	}
 }

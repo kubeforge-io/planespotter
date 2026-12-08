@@ -27,15 +27,59 @@ type Query struct {
 }
 
 // Keys are the filter keys the grammar accepts.
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "role", "error", "composition", "providerconfig", "provider", "label", "text"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "provider", "label", "text"}
 
-func knownKey(k string) bool {
-	for _, x := range Keys {
-		if x == k {
+// Aliases are other spellings of a key. A column is headed Namespace, so
+// namespace: has to work; ns: is what gets typed.
+var Aliases = map[string]string{"namespace": "ns", "type": "category"}
+
+// States and Categories are the values those keys take.
+var (
+	States     = []string{"healthy", "unhealthy", "unknown", "inactive", "deleting"}
+	Categories = []string{semantics.RoleClaim, semantics.RoleComposite, semantics.RoleManaged, semantics.RoleProvider,
+		semantics.CategoryPackage, semantics.CategoryAPI, semantics.RoleCore, semantics.RoleComposed}
+)
+
+// KeyDoc describes one filter key to someone typing a filter.
+type KeyDoc struct {
+	Key   string `json:"key"`
+	Alias string `json:"alias,omitempty"`
+	Doc   string `json:"doc"`
+	// Values is set when the key takes one of a few fixed values.
+	Values []string `json:"values,omitempty"`
+}
+
+// Docs lists the keys worth offering, in the order of the list's columns.
+var Docs = []KeyDoc{
+	{Key: "state", Doc: "How it is doing", Values: States},
+	{Key: "name", Doc: "Part of its name"},
+	{Key: "namespace", Alias: "ns", Doc: "Its namespace"},
+	{Key: "category", Doc: "What it is in Crossplane", Values: Categories},
+	{Key: "kind", Doc: "Its kind, such as Bucket"},
+	{Key: "group", Doc: "Its API group"},
+	{Key: "ready", Doc: "Its Ready condition", Values: []string{"true", "false", "unknown"}},
+	{Key: "synced", Doc: "Its Synced condition", Values: []string{"true", "false", "unknown"}},
+	{Key: "provider", Doc: "The provider that reconciles it"},
+	{Key: "providerconfig", Doc: "The provider config it uses"},
+	{Key: "composition", Doc: "The composition it was made from"},
+	{Key: "label", Doc: "A label, as key or key=value"},
+}
+
+func oneOf(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
 			return true
 		}
 	}
 	return false
+}
+
+// Canonical returns the key a spelling stands for, and whether it is one.
+func Canonical(k string) (string, bool) {
+	if a, ok := Aliases[k]; ok {
+		k = a
+	}
+	return k, oneOf(Keys, k)
 }
 
 // Parse reads a filter string. The empty string matches everything.
@@ -52,17 +96,21 @@ func Parse(s string) (Query, error) {
 			t.Key, t.Value = "text", word
 		case value == "":
 			return q, fmt.Errorf("%q has no value", word)
-		case !knownKey(key):
-			return q, fmt.Errorf("unknown filter %q; known filters are %s", key, strings.Join(Keys, ", "))
 		default:
-			t.Key, t.Value = key, value
+			k, known := Canonical(key)
+			if !known {
+				return q, fmt.Errorf("unknown filter %q; known filters are %s", key, strings.Join(Keys, ", "))
+			}
+			t.Key, t.Value = k, value
 		}
 		switch t.Key {
 		case "state":
-			switch t.Value {
-			case "healthy", "unhealthy", "unknown", "deleting":
-			default:
-				return q, fmt.Errorf("state is one of healthy, unhealthy, unknown, deleting; got %q", t.Value)
+			if !oneOf(States, t.Value) {
+				return q, fmt.Errorf("state is one of %s; got %q", strings.Join(States, ", "), t.Value)
+			}
+		case "category":
+			if !oneOf(Categories, t.Value) {
+				return q, fmt.Errorf("category is one of %s; got %q", strings.Join(Categories, ", "), t.Value)
 			}
 		case "ready", "synced":
 			switch t.Value {
@@ -179,6 +227,8 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 		return tri(o.Cond("Synced")), true
 	case "role":
 		return o.Role, true
+	case "category":
+		return semantics.Category(o), true
 	case "error":
 		return o.ErrorID, true
 	case "composition":

@@ -162,10 +162,26 @@ func overview(ix *index.Index, w http.ResponseWriter, _ *http.Request) {
 	add(&workload, "Managed resources", "role", semantics.RoleManaged)
 	add(&workload, "Other composed resources", "role", semantics.RoleComposed)
 
-	var gaps []index.Kind
+	// What cannot be read is a gap in the picture, not a fault of the
+	// platform: it is listed apart, with what would close it.
+	type gap struct {
+		Kind       string `json:"kind"`
+		Group      string `json:"group"`
+		Resource   string `json:"resource"`
+		Namespaced bool   `json:"namespaced"`
+		Package    string `json:"package,omitempty"`
+		// Forbidden is true when the API server refused; otherwise the
+		// kind is failing for another reason, given in Error.
+		Forbidden bool   `json:"forbidden"`
+		Error     string `json:"error,omitempty"`
+	}
+	gaps := []gap{}
 	for _, k := range ix.Kinds() {
-		if k.State == index.KindForbidden || k.State == index.KindFailed {
-			gaps = append(gaps, k)
+		switch k.State {
+		case index.KindForbidden:
+			gaps = append(gaps, gap{k.Kind, k.Group, k.Resource, k.Namespaced, k.Package, true, ""})
+		case index.KindFailed:
+			gaps = append(gaps, gap{k.Kind, k.Group, k.Resource, k.Namespaced, k.Package, false, k.Error})
 		}
 	}
 	clusters, total := ix.Errors(5)

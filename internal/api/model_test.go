@@ -320,3 +320,31 @@ func TestEvents(t *testing.T) {
 		t.Errorf("forbidden events = %d %+v", code, out)
 	}
 }
+
+func TestSuggest(t *testing.T) {
+	s, _ := platform(t, nil)
+	var keys struct {
+		Keys []struct {
+			Key, Alias string
+			Values     []string
+		}
+	}
+	get(t, s.URL+"/api/v1/suggest", &keys)
+	found := map[string]string{}
+	for _, k := range keys.Keys {
+		found[k.Key] = k.Alias
+	}
+	if a, ok := found["namespace"]; !ok || a != "ns" || len(keys.Keys) < 8 {
+		t.Errorf("keys = %+v", keys.Keys)
+	}
+	var vals struct{ Values []struct{ Value string } }
+	get(t, s.URL+"/api/v1/suggest?key=kind&v=prov&q=category:package", &vals)
+	if len(vals.Values) == 0 || vals.Values[0].Value != "Provider" {
+		t.Errorf("kinds of packages starting with prov = %+v", vals.Values)
+	}
+	// namespace: is ns:, and a half-typed rest of the filter is not an error.
+	get(t, s.URL+"/api/v1/suggest?key=namespace&q=kind:", &vals)
+	if resp, _ := http.Get(s.URL + "/api/v1/suggest?key=nope"); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("unknown key: %d", resp.StatusCode)
+	}
+}

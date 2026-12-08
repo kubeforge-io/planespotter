@@ -2,6 +2,7 @@ package index
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/kubeforge-io/planespotter/internal/query"
 	"github.com/kubeforge-io/planespotter/internal/semantics"
@@ -9,7 +10,7 @@ import (
 
 // indexedKeys are the filter keys answered from bitsets. Every object has
 // one value for each.
-var indexedKeys = []string{"state", "role", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
+var indexedKeys = []string{"state", "role", "category", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
 
 // sparse is the result size up to which rows are sorted rather than read
 // from the ordered index.
@@ -19,8 +20,12 @@ const sparse = 4096
 // facet shows them as written.
 const facetKind = "Kind"
 
+// facetCatKind counts kinds under their category, as "category/Kind", so a
+// list can show Crossplane's own grouping with the kinds inside each.
+const facetCatKind = "CategoryKind"
+
 // facetField maps a facet's name in the API to the field it counts.
-var facetField = map[string]string{"state": "state", "role": "role", "kind": facetKind, "namespace": "ns"}
+var facetField = map[string]string{"state": "state", "category": "category", "kind": facetCatKind, "namespace": "ns"}
 
 // enter and leave keep the slot table, the bitsets and the error clusters in
 // step with one object. Callers hold mu for writing.
@@ -83,6 +88,7 @@ func (ix *Index) eachValue(o *semantics.Obj, f func(field, value string)) {
 		f(k, v)
 	}
 	f(facetKind, o.Kind)
+	f(facetCatKind, semantics.Category(o)+"/"+o.Kind)
 }
 
 // Cursor is a position in list order: the key of the last row of a page.
@@ -100,7 +106,7 @@ type Result struct {
 }
 
 // FacetFields are the fields counted for every list.
-var FacetFields = []string{"state", "role", "kind", "namespace"}
+var FacetFields = []string{"state", "category", "kind", "namespace"}
 
 // Query returns the page of up to limit matching objects after the cursor,
 // with the total and facet counts for the whole result set.
@@ -114,6 +120,64 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 
+	set := ix.match(q)
+
+	res := Result{Total: set.count(), Facets: map[string]map[string]int{}}
+	for _, f := range FacetFields {
+		counts := map[string]int{}
+		for v, b := range ix.fields[facetField[f]] {
+			if n := set.countAnd(*b); n > 0 {
+				counts[v] = n
+			}
+		}
+		res.Facets[f] = counts
+	}
+	if res.Total == 0 || limit <= 0 {
+		return res
+	}
+	// A small result is sorted directly. Walking the ordered index for it
+	// would visit every object to find a handful.
+	if res.Total <= sparse {
+		rows := make([]*semantics.Obj, 0, res.Total)
+		set.each(func(s uint32) { rows = append(rows, ix.slots[s]) })
+		sort.Slice(rows, func(i, j int) bool { return less(rows[i], rows[j]) })
+		if after != nil {
+			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
+			rows = rows[sort.Search(len(rows), func(i int) bool { return less(pivot, rows[i]) }):]
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[limit-1]
+			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+		}
+		res.Rows = rows
+		return res
+	}
+	visit := func(o *semantics.Obj) bool {
+		if !set.has(o.Slot) {
+			return true
+		}
+		if len(res.Rows) == limit {
+			last := res.Rows[limit-1]
+			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+			return false
+		}
+		res.Rows = append(res.Rows, o)
+		return true
+	}
+	if after == nil {
+		ix.ordered.Ascend(visit)
+		return res
+	}
+	pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
+	ix.ordered.AscendGreaterOrEqual(pivot, func(o *semantics.Obj) bool {
+		return !less(pivot, o) || visit(o) // skip the cursor row itself
+	})
+	return res
+}
+
+// match returns the objects a query selects. Callers hold mu.
+func (ix *Index) match(q query.Query) bitset {
 	set := ix.live.clone()
 	// Same key: any of. Different keys: all of. Negated: none of.
 	anyOf := map[string][]string{}
@@ -172,60 +236,94 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 			}
 		})
 	}
+	return set
+}
 
-	res := Result{Total: set.count(), Facets: map[string]map[string]int{}}
-	for _, f := range FacetFields {
-		counts := map[string]int{}
-		for v, b := range ix.fields[facetField[f]] {
+// Value is one value of a filter key and how many objects have it.
+type Value struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
+// Values returns the values of a key among the objects q selects whose text
+// contains part, those that start with it first and then the most common.
+// It is what a filter offers while it is being typed, so it reads bitsets
+// for the indexed keys and looks at a bounded number of objects otherwise.
+func (ix *Index) Values(q query.Query, key, part string, limit int) []Value {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	set := ix.match(q)
+	part = strings.ToLower(part)
+	counts := map[string]int{}
+	field := key
+	if key == "kind" {
+		field = facetKind
+	}
+	switch _, indexed := query.Indexed(&semantics.Obj{}, key); {
+	case indexed:
+		for v, b := range ix.fields[field] {
+			if v == "" || !strings.Contains(strings.ToLower(v), part) {
+				continue
+			}
 			if n := set.countAnd(*b); n > 0 {
 				counts[v] = n
 			}
 		}
-		res.Facets[f] = counts
+	case key == "name":
+		// Names are nearly unique: the first matches are as good as any.
+		seen := 0
+		set.each(func(s uint32) {
+			if seen >= suggestScan || len(counts) >= limit*4 {
+				return
+			}
+			seen++
+			if n := ix.slots[s].Name; strings.Contains(n, part) {
+				counts[n]++
+			}
+		})
+	case key == "label":
+		k, _, hasValue := strings.Cut(part, "=")
+		seen := 0
+		set.each(func(s uint32) {
+			if seen >= suggestScan {
+				return
+			}
+			seen++
+			for _, l := range ix.slots[s].Labels {
+				switch {
+				case hasValue && l.K == k:
+					if v := l.K + "=" + l.V; strings.Contains(strings.ToLower(v), part) {
+						counts[v]++
+					}
+				case !hasValue && strings.Contains(strings.ToLower(l.K), part):
+					counts[l.K]++
+				}
+			}
+		})
 	}
-	if res.Total == 0 || limit <= 0 {
-		return res
+	out := make([]Value, 0, len(counts))
+	for v, n := range counts {
+		out = append(out, Value{v, n})
 	}
-	// A small result is sorted directly. Walking the ordered index for it
-	// would visit every object to find a handful.
-	if res.Total <= sparse {
-		rows := make([]*semantics.Obj, 0, res.Total)
-		set.each(func(s uint32) { rows = append(rows, ix.slots[s]) })
-		sort.Slice(rows, func(i, j int) bool { return less(rows[i], rows[j]) })
-		if after != nil {
-			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
-			rows = rows[sort.Search(len(rows), func(i int) bool { return less(pivot, rows[i]) }):]
+	sort.Slice(out, func(i, j int) bool {
+		pi, pj := strings.HasPrefix(strings.ToLower(out[i].Value), part), strings.HasPrefix(strings.ToLower(out[j].Value), part)
+		if pi != pj {
+			return pi
 		}
-		if len(rows) > limit {
-			rows = rows[:limit]
-			last := rows[limit-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
 		}
-		res.Rows = rows
-		return res
-	}
-	visit := func(o *semantics.Obj) bool {
-		if !set.has(o.Slot) {
-			return true
-		}
-		if len(res.Rows) == limit {
-			last := res.Rows[limit-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
-			return false
-		}
-		res.Rows = append(res.Rows, o)
-		return true
-	}
-	if after == nil {
-		ix.ordered.Ascend(visit)
-		return res
-	}
-	pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
-	ix.ordered.AscendGreaterOrEqual(pivot, func(o *semantics.Obj) bool {
-		return !less(pivot, o) || visit(o) // skip the cursor row itself
+		return out[i].Value < out[j].Value
 	})
-	return res
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
+
+// suggestScan bounds how many objects a suggestion for a name or a label
+// looks at.
+const suggestScan = 50000
 
 type errorCluster struct {
 	text  string
@@ -274,11 +372,16 @@ func (ix *Index) Errors(limit int) ([]ErrorCluster, int) {
 // Revision changes whenever anything in the index does.
 func (ix *Index) Revision() uint64 { return ix.rev.Load() }
 
-// Count returns how many objects match, and how many of those are not healthy.
+// Count returns how many objects match, and how many of those are not
+// ready: unhealthy, or not ready yet. What is inactive or being deleted is
+// neither.
 func (ix *Index) Count(q query.Query) (total, unready int) {
-	res := ix.Query(q, nil, 0)
-	return res.Total, res.Total - res.Facets["state"]["healthy"]
+	st := ix.Query(q, nil, 0)
+	return st.Total, st.Facets["state"]["unhealthy"] + st.Facets["state"]["unknown"]
 }
+
+// NotReady is the filter for what Count counts as unready.
+const NotReady = "state:unhealthy state:unknown"
 
 // Find resolves a reference made by from, the way a tree does.
 func (ix *Index) Find(from *semantics.Obj, r semantics.Ref) (*semantics.Obj, bool) {
