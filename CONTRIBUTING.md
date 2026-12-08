@@ -1,0 +1,37 @@
+# Contributing
+
+Bug reports, ideas and pull requests are welcome.
+
+## Reporting a bug or suggesting something
+
+Open an [issue](https://github.com/kubeforge-io/planespotter/issues/new/choose). For a bug, the versions of Planespotter and Crossplane and what the page showed against what the cluster holds are what make it findable. A screenshot helps; check it for names you would rather not publish.
+
+## Building and testing
+
+You need Go and Node; versions are in `go.mod` and `ui/package.json`. `helm` is needed for the chart checks and Docker for the image.
+
+```sh
+make build        # UI and binary, into bin/planespotter
+make test         # read-only lint, gofmt, go vet, go test -race
+make chart-test   # helm lint and the chart's RBAC checks
+bin/planespotter local   # run against your current kubeconfig context, on 127.0.0.1:8080
+```
+
+For UI work, `cd ui && npm run dev` serves the UI with reloading; point it at a running `planespotter local` for its API.
+
+Without a cluster of your own, [hack](hack/README.md) has a load generator that fills a throwaway API server with Crossplane-shaped objects.
+
+## Pull requests
+
+Fork, branch, and open a pull request against `main`. CI builds, tests, checks the chart and installs it into a kind cluster with Crossplane. For a first-time contributor a maintainer has to start that run.
+
+A change has to hold to four things:
+
+- **It only reads.** Nothing in `cmd` or `internal` may write to a cluster, and nothing may read a Secret. `make test` fails if code could; [docs/architecture.md](docs/architecture.md#read-only-by-construction) says how that is enforced.
+- **Crossplane's rules live on the server.** What makes a resource healthy, what category it is in and what it relates to are decided in `internal/semantics` and `internal/api`, never in the UI.
+- **Memory per resource stays small.** The index keeps a fixed record per object. A new field there is multiplied by every resource in a cluster, so say what it costs.
+- **It comes with a test.** For server changes, a Go test. For UI changes, say in the pull request how you checked it.
+
+The UI has no dependencies beyond React and is written to stay that way. Its conventions are in [docs/ui.md](docs/ui.md).
+
+Keep a pull request to one change, and write the commit message for someone reading the history: what changed and why.

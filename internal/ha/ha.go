@@ -3,7 +3,8 @@
 // it. Nothing is replicated between them.
 //
 // This package holds the only write Planespotter makes to a cluster: the
-// Lease in its own namespace. See docs/design/adr/0013.
+// Lease in its own namespace. See "What it may do in your cluster" in the
+// README.
 package ha
 
 import (

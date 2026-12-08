@@ -1,3 +1,0 @@
-churning 46494 leaves at 7.7 changes/s for 2m10s
-sent 1008 changes (7.8/s), 0 failed, 0 dropped
-write round trip: p50 12ms, p95 20ms, p99 25ms

@@ -6,7 +6,7 @@
 # server, and it has no method that sends anything but GET.
 #
 # internal/ha is the one exception: it holds the Lease that replicas use to
-# agree on a leader, and forwards requests between them. See ADR-0013.
+# agree on a leader, and forwards requests between them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

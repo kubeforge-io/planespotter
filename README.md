@@ -8,11 +8,15 @@ A read-only web UI for Crossplane that runs in your cluster. It answers the thre
 
 Plane spotters watch and log aircraft without ever touching them. Planespotter treats your control plane the same way: it never creates, changes or deletes anything, and it never reads Secrets.
 
+![The overview: how much of the control plane is ready, platform problems first, health by provider, API and namespace](docs/images/overview.png)
+
+- [A look](#a-look)
 - [Install](#install)
 - [Configure](#configure)
 - [What it may do in your cluster](#what-it-may-do-in-your-cluster)
 - [Run it on your machine](#run-it-on-your-machine)
 - [Develop](#develop)
+- [Contribute](#contribute)
 - [Release](#release)
 
 ## What you get
@@ -28,9 +32,25 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 
 It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
 
+## A look
+
+**Filter by typing.** The box offers the keys that match a word, then the values a key has in what is listed, with how many of each.
+
+![The resource list with the filter suggesting namespaces and their counts](docs/images/filter.png)
+
+**See what a composite is made of, and which part is not ready.** The graph pans and zooms, and steps through the failing resources one at a time.
+
+![A composite resource's graph with a failing bucket selected and its error beside it](docs/images/composite.png)
+
+**Read a composition as the pipeline it is.** Each step, the function it calls, and whether that function is installed and healthy.
+
+![A composition's pipeline, step by step](docs/images/pipeline.png)
+
+The screenshots are of a test cluster filled by the load generator in [hack](hack/README.md).
+
 ## Install
 
-Each release publishes two artifacts with the same version:
+Each release publishes two artifacts with the same version. Both are public: no account or pull secret is needed.
 
 | Artifact | Reference |
 | --- | --- |
@@ -62,8 +82,6 @@ spec:
   url: oci://ghcr.io/kubeforge-io/charts/planespotter
   ref:
     semver: 0.2.x
-  secretRef:          # only while the packages are private, see below
-    name: ghcr
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -77,22 +95,9 @@ spec:
     name: planespotter
   values:
     clusterName: prod-westeurope
-    imagePullSecrets:   # only while the packages are private
-      - name: ghcr
 ```
 
 `chartRef` needs Flux 2.3 or later. On a Flux that does not serve `OCIRepository` as `v1` yet, use `source.toolkit.fluxcd.io/v1beta2`.
-
-### Private packages
-
-While this repository is private, so are its packages: both the chart and the image need credentials. Create one pull secret in the namespace, from a token that may read packages (a classic personal access token with `read:packages`), and use it for both, as the Flux example does:
-
-```sh
-kubectl -n planespotter create secret docker-registry ghcr \
-  --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
-```
-
-With plain Helm, run `helm registry login ghcr.io` first and add `--set 'imagePullSecrets[0].name=ghcr'`.
 
 ## Configure
 
@@ -131,7 +136,7 @@ values:
             kubernetes.io/metadata.name: gateway-system
 ```
 
-> **There is no authentication yet.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
+> **There is no authentication.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
 
 The first sync takes about 20 seconds per 50,000 resources; the pod is not ready until it is done. Kinds it may not read are reported at `/api/v1/kinds` as `forbidden`, and everything else keeps working.
 
@@ -145,7 +150,7 @@ The first sync takes about 20 seconds per 50,000 resources; the pod is not ready
 | No write with one replica | A single replica writes nothing at all |
 | One write with several | A Lease in its own namespace, by name, so the replicas agree which of them watches the cluster |
 
-The reasoning is in [ADR-0013](docs/design/adr/0013-read-only-guarantee.md).
+How each of these is built is in [docs/architecture.md](docs/architecture.md#read-only-by-construction).
 
 ## Run it on your machine
 
@@ -176,12 +181,18 @@ gh workflow run ci.yaml --ref <branch> -f install=true    # and an install into 
 gh workflow run ci.yaml --ref <branch> -f snapshot=true   # and publish the branch as 0.0.0-g<commit>
 ```
 
+Dependencies are updated by Dependabot. Every Monday it opens one pull request with all updates (Go modules, UI packages, GitHub Actions, base images); CI runs on it, including the install into kind, and merges it when everything passes. A major version is left open with a comment. The configuration is [.github/dependabot.yml](.github/dependabot.yml).
+
 | Where | What |
 | --- | --- |
-| [docs/design](docs/design/README.md) | One decision record per concern, backed by measurements at 50,000 objects |
-| [docs/design/ui.md](docs/design/ui.md) | How the pages are built and the rules of the design system |
-| [docs/design/measurements](docs/design/measurements/README.md) | The measurements and how to reproduce them |
+| [docs/architecture.md](docs/architecture.md) | How it reads a cluster, what it keeps, and why it is built that way |
+| [docs/ui.md](docs/ui.md) | How the pages are built and the rules of the design system |
+| [docs/benchmarks](docs/benchmarks/README.md) | The measurements behind the design, at 50,000 objects, and how to reproduce them |
 | [hack](hack/README.md) | Load generator, benchmark harness, and the checks CI runs |
+
+## Contribute
+
+Issues and pull requests are open to everyone. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and what a change has to hold to.
 
 ## Release
 
@@ -193,6 +204,6 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v0.2.0-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
 
-## Not there yet
+## What it does not do
 
-Authentication, history of what changed, metrics, installing for a single namespace, and signed images.
+It has no authentication, keeps no history of what changed, exports no metrics, cannot be installed for a single namespace, and its images are not signed.

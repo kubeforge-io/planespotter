@@ -1,4 +1,4 @@
-// Command bench runs the Planespotter M0 measurements. Each subcommand is one
+// Command bench runs the Planespotter benchmarks. Each subcommand is one
 // experiment and prints a JSON result; run.sh runs them all in order.
 //
 //	bench cluster   start a throwaway kube-apiserver and etcd (envtest)

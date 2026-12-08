@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Renders the JSON results of hack/bench/run.sh as Markdown tables.
 
-    hack/bench/report.py RESULTS_DIR > docs/design/measurements/RESULTS.md
+    hack/bench/report.py RESULTS_DIR > docs/benchmarks/RESULTS.md
 
 Each table is also available by name to other scripts through tables().
 """

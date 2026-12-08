@@ -1,0 +1,42 @@
+# Once a week Dependabot opens one pull request that brings every
+# dependency up to date: Go modules, the UI's packages, the GitHub Actions
+# and the container base images. CI runs on it as on any pull request,
+# including the install into a kind cluster with Crossplane, and merges it
+# when everything passes (the automerge job in workflows/ci.yaml). A major
+# version is left for a person.
+#
+# Only direct dependencies are raised; what they need follows. A release
+# is at least three days old before it is picked up, which is Dependabot's
+# default and keeps a bad release from landing the day it is published.
+version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Europe/Amsterdam"
+
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+  # The load generator and benchmarks: a module of their own.
+  - package-ecosystem: "gomod"
+    directory: "/hack"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+  - package-ecosystem: "npm"
+    directory: "/ui"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
