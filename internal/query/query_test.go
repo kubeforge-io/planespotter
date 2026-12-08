@@ -1,7 +1,9 @@
 package query
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubeforge-io/planespotter/internal/semantics"
 )
@@ -71,4 +73,42 @@ func FuzzParse(f *testing.F) {
 		}
 		q.Compile().Match(&semantics.Obj{})
 	})
+}
+
+func TestSinceAndAge(t *testing.T) {
+	for v, want := range map[string]Span{"<1h": {false, time.Hour}, ">7d": {true, 7 * 24 * time.Hour}, "30m": {false, 30 * time.Minute}, "<1.5h": {false, 90 * time.Minute}, ">2w": {true, 14 * 24 * time.Hour}} {
+		if got, err := ParseSpan(v); err != nil || got != want {
+			t.Errorf("ParseSpan(%q) = %+v, %v; want %+v", v, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "<", "1", "h", "<1x", ">-1h", "soon"} {
+		if _, err := ParseSpan(bad); err == nil {
+			t.Errorf("ParseSpan(%q) should fail", bad)
+		}
+	}
+	if _, err := Parse("since:yesterday"); err == nil {
+		t.Error("since:yesterday should not parse")
+	}
+	now := time.Now().Unix()
+	fresh := &semantics.Obj{Name: "fresh", Since: now - 600, Created: now - 90000}
+	stale := &semantics.Obj{Name: "stale", Since: now - 3*86400, Created: now - 30*86400}
+	never := &semantics.Obj{Name: "never", Created: now - 60}
+	for s, want := range map[string]string{
+		"since:<1h": "fresh", "since:>1h": "stale", "since:>1d": "stale", "-since:<1h": "stale never",
+		"age:<1h": "never", "age:>7d": "stale", "since:<1h age:>1d": "fresh",
+	} {
+		q, err := Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, got := q.Compile(), []string{}
+		for _, o := range []*semantics.Obj{fresh, stale, never} {
+			if m.Match(o) {
+				got = append(got, o.Name)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s matches %q, want %q", s, got, want)
+		}
+	}
 }

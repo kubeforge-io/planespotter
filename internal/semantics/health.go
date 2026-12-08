@@ -148,6 +148,12 @@ const (
 	CategoryAPI     = "api"
 )
 
+// sinceOf are the conditions that say how long an object has been as it
+// is, the first one present winning. Ready before Synced: a resource that
+// stopped syncing an hour ago and stopped being ready a minute ago went
+// bad a minute ago, as far as anyone using it is concerned.
+var sinceOf = []string{"Ready", "Healthy", "RuntimeHealthy", "RevisionHealthy", "Established", "Resolved", "Synced"}
+
 // Classify records what kind an object is of, and derives its state again,
 // because the role decides how an object without conditions is read.
 func Classify(o *Obj, kindID, role string, in *Interner) {
@@ -158,6 +164,13 @@ func Classify(o *Obj, kindID, role string, in *Interner) {
 // derive sets everything that follows from an object's conditions.
 func (o *Obj) derive(in *Interner) {
 	o.State, o.Summary = health(o)
+	o.Since = 0
+	for _, t := range sinceOf {
+		if c := o.Cond(t); c != nil {
+			o.Since = c.LastTransition
+			break
+		}
+	}
 	o.ErrorText, o.ErrorID = "", ""
 	if o.State == Unhealthy && o.Summary != "" {
 		o.ErrorText = in.S(Normalize(o.Summary, o.Name, o.ExternalName))

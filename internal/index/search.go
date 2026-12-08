@@ -104,6 +104,41 @@ func (ix *Index) eachValue(o *semantics.Obj, f func(field, value string)) {
 // Cursor is a position in list order: the key of the last row of a page.
 type Cursor struct {
 	Namespace, Name, Kind, UID string
+	// At is the row's time in the order asked for, when that is not the
+	// order of names.
+	At int64
+}
+
+// Order is the order rows come in. The zero value is by namespace and name.
+type Order struct {
+	// By is "since", when a row got into its state, or "age", when it was
+	// created.
+	By string
+	// Oldest puts the longest ago first; the default is the most recent.
+	Oldest bool
+}
+
+func (or Order) at(o *semantics.Obj) int64 {
+	if or.By == "age" {
+		return o.Created
+	}
+	return o.Since
+}
+
+// before orders two rows by time. A row with no time comes after every
+// row that has one, in either direction, and rows of the same time are in
+// name order, so the order is total and pages are stable.
+func (or Order) before(a, b *semantics.Obj) bool {
+	ta, tb := or.at(a), or.at(b)
+	switch {
+	case ta == tb:
+		return less(a, b)
+	case ta == 0 || tb == 0:
+		return tb == 0
+	case or.Oldest:
+		return ta < tb
+	}
+	return ta > tb
 }
 
 // Result is one page of a list, with counts over the whole result set.
@@ -129,6 +164,13 @@ var FacetFields = []string{"state", "category", "kind", "namespace", "provider",
 // counts. Rows are read from the ordered index from the cursor on, stopping
 // when the page is full.
 func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
+	return ix.QueryOrdered(q, Order{}, after, limit)
+}
+
+// QueryOrdered is Query with the rows in another order than by name. There
+// is no index for those orders: the matching rows are sorted for each page,
+// which costs in proportion to how many match, not to the page.
+func (ix *Index) QueryOrdered(q query.Query, order Order, after *Cursor, limit int) Result {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 
@@ -168,6 +210,22 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 	if res.Total == 0 || limit <= 0 {
 		return res
 	}
+	if order.By != "" {
+		rows := make([]*semantics.Obj, 0, res.Total)
+		set.each(func(s uint32) { rows = append(rows, ix.slots[s]) })
+		sort.Slice(rows, func(i, j int) bool { return order.before(rows[i], rows[j]) })
+		if after != nil {
+			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID, Since: after.At, Created: after.At}
+			rows = rows[sort.Search(len(rows), func(i int) bool { return order.before(pivot, rows[i]) }):]
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[limit-1]
+			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID, order.at(last)}
+		}
+		res.Rows = rows
+		return res
+	}
 	// A small result is sorted directly. Walking the ordered index for it
 	// would visit every object to find a handful.
 	if res.Total <= sparse {
@@ -181,7 +239,7 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 		if len(rows) > limit {
 			rows = rows[:limit]
 			last := rows[limit-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+			res.Next = &Cursor{Namespace: last.Namespace, Name: last.Name, Kind: last.Kind, UID: last.UID}
 		}
 		res.Rows = rows
 		return res
@@ -192,7 +250,7 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 		}
 		if len(res.Rows) == limit {
 			last := res.Rows[limit-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+			res.Next = &Cursor{Namespace: last.Namespace, Name: last.Name, Kind: last.Kind, UID: last.UID}
 			return false
 		}
 		res.Rows = append(res.Rows, o)

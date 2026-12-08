@@ -8,8 +8,10 @@ import { useLive } from "./useLive";
 
 const FACET_ROWS = 10;
 
-function useQueryParam(): [string, (q: string) => void] {
-  const read = () => new URLSearchParams(location.search).get("q") ?? "";
+// useUrlParam keeps one value in the address, so that what is on screen
+// can be linked to and returned to.
+function useUrlParam(name: string): [string, (q: string) => void] {
+  const read = () => new URLSearchParams(location.search).get(name) ?? "";
   const [q, setQ] = useState(read);
   useEffect(() => {
     const onPop = () => setQ(read());
@@ -18,8 +20,8 @@ function useQueryParam(): [string, (q: string) => void] {
   }, []);
   const set = useCallback((next: string) => {
     const url = new URL(location.href);
-    if (next) url.searchParams.set("q", next);
-    else url.searchParams.delete("q");
+    if (next) url.searchParams.set(name, next);
+    else url.searchParams.delete(name);
     history.pushState(null, "", url);
     setQ(next);
   }, []);
@@ -38,14 +40,17 @@ const has = (q: string, key: string, value: string) => words(q).some((w) => w ==
 const kept = new Map<string, { page: Page; rows: Row[]; y: number }>();
 
 export function List(_: { status: Status | null }) {
-  const [q, setQ] = useQueryParam();
+  const [q, setQ] = useUrlParam("q");
+  const [sort, setSort] = useUrlParam("sort");
+  // ask is what the rows on screen are the answer to: the filter and the order.
+  const ask = `${sort}\n${q}`;
   // Only going back restores; following a link to the list starts afresh.
-  const [was] = useState(() => (arrivedBy === "history" ? kept.get(q) : undefined));
+  const [was] = useState(() => (arrivedBy === "history" ? kept.get(ask) : undefined));
   const [page, setPage] = useState<Page | null>(was?.page ?? null);
   const [rows, setRows] = useState<Row[]>(was?.rows ?? []);
   const restored = useRef(!!was);
-  const now = useRef({ q, page, rows });
-  now.current = { q, page, rows };
+  const now = useRef({ ask, page, rows });
+  now.current = { ask, page, rows };
   useLayoutEffect(() => {
     // After the browser's own attempt, which comes too early: the rows
     // are not on the page yet when it tries.
@@ -54,8 +59,8 @@ export function List(_: { status: Status | null }) {
       requestAnimationFrame(() => scrollTo(0, was.y));
     }
     return () => {
-      const { q, page, rows } = now.current;
-      if (page) kept.set(q, { page, rows, y: leftAt >= 0 ? leftAt : scrollY });
+      const { ask, page, rows } = now.current;
+      if (page) kept.set(ask, { page, rows, y: leftAt >= 0 ? leftAt : scrollY });
     };
   }, []);
   const [error, setError] = useState("");
@@ -68,23 +73,23 @@ export function List(_: { status: Status | null }) {
   const rev = useRevision();
   const asked = useRef<string | null>(null);
   // shownFor is the filter the rows on screen answer.
-  const shownFor = useRef<string | null>(was ? q : null);
+  const shownFor = useRef<string | null>(was ? ask : null);
   useEffect(() => {
     // What was restored is shown as it was left; the next change in the
     // cluster or in the filter fetches again.
     if (restored.current) {
       restored.current = false;
-      asked.current = q;
+      asked.current = ask;
       return;
     }
     // The cluster changed but the filter did not: with more pages loaded,
     // leave them alone, or the reader loses their place.
-    if (asked.current === q && now.current.rows.length > 100) return;
-    asked.current = q;
+    if (asked.current === ask && now.current.rows.length > 100) return;
+    asked.current = ask;
     const ctl = new AbortController();
-    getObjects(q, undefined, ctl.signal)
+    getObjects(q, undefined, ctl.signal, sort)
       .then((p) => {
-        shownFor.current = q;
+        shownFor.current = ask;
         setPage(p);
         setRows(p.rows);
         setError("");
@@ -99,12 +104,12 @@ export function List(_: { status: Status | null }) {
         }
       });
     return () => ctl.abort();
-  }, [q, rev]);
+  }, [ask, rev]);
 
   const more = () => {
     if (!page?.nextCursor) return;
     setLoadingMore(true);
-    getObjects(q, page.nextCursor)
+    getObjects(q, page.nextCursor, undefined, sort)
       .then((p) => {
         setPage(p);
         setRows((r) => [...r, ...p.rows]);
@@ -151,9 +156,9 @@ export function List(_: { status: Status | null }) {
                 <th>Kind</th>
                 <th>Synced</th>
                 <th>Ready</th>
-                <th title="How long it has been in the state it is in: when the condition that decides it last changed">Since</th>
+                <SortHead by="since" sort={sort} setSort={setSort} title="How long it has been in the state it is in: when the condition that decides it last changed">Since</SortHead>
                 <th>Message</th>
-                <th title="Time since it was created">Age</th>
+                <SortHead by="age" sort={sort} setSort={setSort} title="Time since it was created">Age</SortHead>
               </tr>
             </thead>
             <tbody>
@@ -199,6 +204,21 @@ export function List(_: { status: Status | null }) {
         </main>
       </div>
     </>
+  );
+}
+
+// SortHead is a column the list can be ordered by. A first click puts the
+// shortest time first, which is what broke, or was made, most recently; a
+// second the longest; a third returns to the order of names.
+function SortHead({ by, sort, setSort, title, children }: { by: string; sort: string; setSort: (s: string) => void; title: string; children: React.ReactNode }) {
+  const state = sort === by ? "ascending" : sort === `-${by}` ? "descending" : "none";
+  return (
+    <th aria-sort={state} title={title}>
+      <button className="sort" onClick={() => setSort(state === "none" ? by : state === "ascending" ? `-${by}` : "")} title={`${title}. Click to sort: ${state === "none" ? "shortest first" : state === "ascending" ? "longest first" : "back to name order"}`}>
+        {children}
+        <span className="arrow" aria-hidden="true">{state === "ascending" ? "▲" : state === "descending" ? "▼" : ""}</span>
+      </button>
+    </th>
   );
 }
 

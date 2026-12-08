@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubeforge-io/planespotter/internal/query"
 	"github.com/kubeforge-io/planespotter/internal/semantics"
@@ -469,5 +470,64 @@ func TestProviderConfigIdentity(t *testing.T) {
 	facet := ix.Query(q, nil, 0).Facets["providerconfig"]
 	if len(facet) != 6 || facet["?ProviderConfig/default"] != 1 || facet["ClusterProviderConfig.aws.m.upbound.io/default"] != 2 {
 		t.Errorf("provider config facet = %v", facet)
+	}
+}
+
+// Rows can come by how long ago they got into their state, or were
+// created, most recent or oldest first. Pages still cover every row once.
+func TestOrderedPages(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	now := time.Now().Unix()
+	r := rand.New(rand.NewSource(7))
+	want := map[string]bool{}
+	for i := 0; i < 250; i++ {
+		o := &semantics.Obj{UID: fmt.Sprint("u", i), Kind: "K", Namespace: []string{"a", "b"}[i%2], Name: fmt.Sprintf("n-%03d", i),
+			State: semantics.Unhealthy, Created: now - int64(r.Intn(40))*3600}
+		// Many rows share a moment, and some have none.
+		if i%7 != 0 {
+			o.Since = now - int64(r.Intn(12))*600
+		}
+		ix.Put("k", o)
+		want[o.UID] = true
+	}
+	for _, order := range []Order{{By: "since"}, {By: "since", Oldest: true}, {By: "age"}, {By: "age", Oldest: true}} {
+		var rows []*semantics.Obj
+		var cur *Cursor
+		for {
+			res := ix.QueryOrdered(query.Query{}, order, cur, 37)
+			rows = append(rows, res.Rows...)
+			if cur = res.Next; cur == nil {
+				break
+			}
+		}
+		seen := map[string]bool{}
+		for i, o := range rows {
+			if seen[o.UID] {
+				t.Fatalf("%+v: %s is on two pages", order, o.UID)
+			}
+			seen[o.UID] = true
+			if i == 0 {
+				continue
+			}
+			a, b := order.at(rows[i-1]), order.at(o)
+			switch {
+			case a == 0 && b != 0:
+				t.Fatalf("%+v: a row without a time comes before one with", order)
+			case a == 0 || b == 0 || a == b:
+			case order.Oldest && a > b, !order.Oldest && a < b:
+				t.Fatalf("%+v: rows %d and %d are out of order: %d then %d", order, i-1, i, a, b)
+			}
+		}
+		if len(seen) != len(want) {
+			t.Errorf("%+v: %d rows over all pages, want %d", order, len(seen), len(want))
+		}
+	}
+	// The most recent first is the default direction.
+	res := ix.QueryOrdered(query.Query{}, Order{By: "since"}, nil, 1)
+	for _, o := range ix.Query(query.Query{}, nil, 500).Rows {
+		if o.Since > res.Rows[0].Since {
+			t.Fatalf("%s changed after the row that came first", o.UID)
+		}
 	}
 }

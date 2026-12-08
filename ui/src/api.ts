@@ -48,9 +48,12 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const getStatus = (signal?: AbortSignal) => get<Status>("/api/v1/status", signal);
 
-export function getObjects(q: string, cursor?: string, signal?: AbortSignal) {
+// sort is "" for name order, or since, -since, age, -age: the most recent
+// first, or with a minus the longest ago.
+export function getObjects(q: string, cursor?: string, signal?: AbortSignal, sort = "") {
   const p = new URLSearchParams({ q, limit: "100" });
   if (cursor) p.set("cursor", cursor);
+  if (sort) p.set("sort", sort);
   return get<Page>(`/api/v1/objects?${p}`, signal);
 }
 

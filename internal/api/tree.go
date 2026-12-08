@@ -48,13 +48,7 @@ type detail struct {
 func toRow(o *semantics.Obj) row {
 	r := row{UID: o.UID, Role: o.Role, Category: semantics.Category(o), APIVersion: o.APIVersion, Kind: o.Kind,
 		Namespace: o.Namespace, Name: o.Name, State: o.State.String(), Ready: tri(o.Cond("Ready")),
-		Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Paused: o.Paused, Error: o.ErrorID}
-	for _, t := range []string{"Ready", "Healthy", "RuntimeHealthy", "RevisionHealthy", "Established", "Resolved", "Synced"} {
-		if c := o.Cond(t); c != nil {
-			r.Since = c.LastTransition
-			break
-		}
-	}
+		Synced: tri(o.Cond("Synced")), Summary: o.Summary, Created: o.Created, Since: o.Since, Paused: o.Paused, Error: o.ErrorID}
 	return r
 }
 
