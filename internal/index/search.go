@@ -10,7 +10,7 @@ import (
 
 // indexedKeys are the filter keys answered from bitsets. Every object has
 // one value for each.
-var indexedKeys = []string{"state", "role", "category", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
+var indexedKeys = []string{"state", "role", "category", "kind", query.KindInGroup, "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
 
 // sparse is the result size up to which rows are sorted rather than read
 // from the ordered index.
@@ -20,8 +20,10 @@ const sparse = 4096
 // facet shows them as written.
 const facetKind = "Kind"
 
-// facetCatKind counts kinds under their category, as "category/Kind", so a
-// list can show Crossplane's own grouping with the kinds inside each.
+// facetCatKind counts kinds under their category, as "category/Kind.group",
+// so a list can show Crossplane's own grouping with the kinds inside each.
+// The group is part of it: providers reuse names such as Bucket, Cluster and
+// Role across groups, and those are different kinds.
 const facetCatKind = "CategoryKind"
 
 // facetField maps a facet's name in the API to the field it counts.
@@ -32,7 +34,7 @@ var facetField = map[string]string{"state": "state", "category": "category", "ki
 // own, so that its other values stay on offer. Category and kind are one
 // hierarchy, a kind being a narrower choice of the same thing, so each
 // leaves out both: with one kind chosen, every category is still there.
-var facetKeys = map[string][]string{"state": {"state"}, "category": {"category", "kind"}, "kind": {"category", "kind"},
+var facetKeys = map[string][]string{"state": {"state"}, "category": {"category", "kind", query.KindInGroup}, "kind": {"category", "kind", query.KindInGroup},
 	"namespace": {"ns"}, "provider": {"provider"}, "providerconfig": {"providerconfig"}, "composition": {"composition"}}
 
 // enter and leave keep the slot table, the bitsets and the error clusters in
@@ -96,7 +98,7 @@ func (ix *Index) eachValue(o *semantics.Obj, f func(field, value string)) {
 		f(k, v)
 	}
 	f(facetKind, o.Kind)
-	f(facetCatKind, semantics.Category(o)+"/"+o.Kind)
+	f(facetCatKind, semantics.Category(o)+"/"+query.KindWithGroup(o))
 }
 
 // Cursor is a position in list order: the key of the last row of a page.
