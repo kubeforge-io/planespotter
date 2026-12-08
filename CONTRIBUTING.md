@@ -14,6 +14,7 @@ You need Go and Node; versions are in `go.mod` and `ui/package.json`. `helm` is 
 make build        # UI and binary, into bin/planespotter
 make test         # read-only lint, gofmt, go vet, go test -race
 make chart-test   # helm lint and the chart's RBAC checks
+make e2e          # the UI in a browser, against a fake API server
 bin/planespotter local   # run against your current kubeconfig context, on 127.0.0.1:8080
 ```
 
@@ -30,7 +31,7 @@ A change has to hold to four things:
 - **It only reads.** Nothing in `cmd` or `internal` may write to a cluster, and nothing may read a Secret. `make test` fails if code could; [docs/architecture.md](docs/architecture.md#read-only-by-construction) says how that is enforced.
 - **Crossplane's rules live on the server.** What makes a resource healthy, what category it is in and what it relates to are decided in `internal/semantics` and `internal/api`, never in the UI.
 - **Memory per resource stays small.** The index keeps a fixed record per object. A new field there is multiplied by every resource in a cluster, so say what it costs.
-- **It comes with a test.** For server changes, a Go test. For UI changes, say in the pull request how you checked it.
+- **It comes with a test.** For server changes, a Go test. For UI changes, a browser test in `e2e/tests`: they run the real binary against a fake API server whose fixture (`e2e/fakeapi/fixture.go`) is one small platform with every state the UI distinguishes. If your change needs a case the fixture lacks, add it there.
 
 The UI has no dependencies beyond React and is written to stay that way. Its conventions are in [docs/ui.md](docs/ui.md).
 

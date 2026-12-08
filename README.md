@@ -171,6 +171,7 @@ It needs `get`, `list` and `watch` on CustomResourceDefinitions and the Crosspla
 make build        # UI and binary, into bin/planespotter
 make test         # read-only lint, gofmt, go vet, go test -race
 make chart-test   # helm lint and the chart's RBAC promises (needs helm)
+make e2e          # the UI in a browser, against a fake API server (needs a Chromium for Playwright)
 make image        # the container image (needs Docker)
 ```
 
