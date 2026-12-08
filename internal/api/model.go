@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kubeforge-io/planespotter/internal/index"
 	"github.com/kubeforge-io/planespotter/internal/query"
@@ -186,9 +187,12 @@ func overview(ix *index.Index, w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	clusters, total := ix.Errors(5)
+	healthy, unhealthy := ix.Changes(time.Now(), 24)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"platform": platform, "workload": workload, "errors": clusters, "errorTotal": total, "unreadable": gaps,
 		"missing": missingReferences(ix),
+		// The last day by the hour, the most recent hour last.
+		"changes": map[string][]int{"healthy": healthy, "unhealthy": unhealthy},
 	})
 }
 

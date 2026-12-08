@@ -531,3 +531,43 @@ func TestOrderedPages(t *testing.T) {
 		}
 	}
 }
+
+func TestChangesByTheHour(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	now := time.Unix(1_800_000_000, 0)
+	put := func(name string, st semantics.State, ago time.Duration) {
+		o := &semantics.Obj{UID: name, Kind: "K", Name: name, State: st}
+		if ago >= 0 {
+			o.Since = now.Add(-ago).Unix()
+		}
+		ix.Put("k", o)
+	}
+	put("just-now", semantics.Unhealthy, time.Minute)
+	put("ahead", semantics.Unhealthy, 0)
+	ix.Put("k", &semantics.Obj{UID: "future", Kind: "K", Name: "future", State: semantics.Healthy, Since: now.Unix() + 30})
+	put("an-hour", semantics.Healthy, 61*time.Minute)
+	put("edge", semantics.Healthy, 24*time.Hour-time.Second)
+	put("too-old", semantics.Healthy, 24*time.Hour)
+	put("never", semantics.Unhealthy, -1)
+	// What is not ready yet, or switched off, did not become either.
+	put("unknown", semantics.Unknown, time.Minute)
+	put("inactive", semantics.Inactive, time.Minute)
+
+	healthy, unhealthy := ix.Changes(now, 24)
+	if len(healthy) != 24 || len(unhealthy) != 24 {
+		t.Fatalf("got %d and %d hours, want 24", len(healthy), len(unhealthy))
+	}
+	sum := func(a []int) (n int) {
+		for _, x := range a {
+			n += x
+		}
+		return n
+	}
+	if unhealthy[23] != 2 || sum(unhealthy) != 2 {
+		t.Errorf("unhealthy = %v, want 2 in the last hour and no others", unhealthy)
+	}
+	if healthy[23] != 1 || healthy[22] != 1 || healthy[0] != 1 || sum(healthy) != 3 {
+		t.Errorf("healthy = %v, want one now, one an hour ago and one at the far edge", healthy)
+	}
+}

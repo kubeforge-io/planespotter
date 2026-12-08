@@ -3,6 +3,7 @@ package index
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kubeforge-io/planespotter/internal/query"
 	"github.com/kubeforge-io/planespotter/internal/semantics"
@@ -496,4 +497,33 @@ func (ix *Index) KindByID(id string) (Kind, bool) {
 		return Kind{}, false
 	}
 	return e.Kind, true
+}
+
+// Changes says, for each of the last hours hours, how many objects became
+// healthy in it and how many became unhealthy, the most recent hour last.
+// It is read from when each object got into the state it is in now, so an
+// object that changed more than once is counted once, where it ended up:
+// nothing here remembers what the cluster looked like before.
+func (ix *Index) Changes(now time.Time, hours int) (healthy, unhealthy []int) {
+	healthy, unhealthy = make([]int, hours), make([]int, hours)
+	end := now.Unix()
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	for _, o := range ix.slots {
+		if o == nil || o.Since == 0 {
+			continue
+		}
+		// A clock a little ahead of this one still means "just now".
+		ago := max(end-o.Since, 0) / 3600
+		if ago >= int64(hours) {
+			continue
+		}
+		switch at := hours - 1 - int(ago); o.State {
+		case semantics.Healthy:
+			healthy[at]++
+		case semantics.Unhealthy:
+			unhealthy[at]++
+		}
+	}
+	return healthy, unhealthy
 }

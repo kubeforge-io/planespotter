@@ -8,7 +8,7 @@ Every view was reviewed three times, once for each of the people who have to be 
 
 | Reader | Asks | What it led to |
 | --- | --- | --- |
-| UX designer | Can someone get from "something is wrong" to the cause without knowing where to look? | Overview leads with platform problems, because one broken provider explains a thousand broken resources. An object's page reads in the order it is debugged: state, conditions, what it hangs together with in Crossplane, then the object. The open tab is in the address. `/` reaches the filter. |
+| UX designer | Can someone get from "something is wrong" to the cause without knowing where to look? | Overview leads with the platform's own checks, because one broken provider explains a thousand broken resources. An object's page reads in the order it is debugged: state, conditions, what it hangs together with in Crossplane, then the object. The open tab is in the address. `/` reaches the filter. |
 | UI designer | Does the same thing look the same everywhere, and does every column fit what it holds? | One stylesheet of tokens. A state is always a dot and a word; a count is always a total and how many are not ready; a time is always relative with the exact moment on hover. Every table declares its column widths. |
 | Platform engineer | Is what I need to act on here, exact, and copyable? | Kind is shown with its API group, since `Bucket` exists in every provider. Lists show how long a resource has been not ready, not only its age. Package versions are split from their repository. Condition messages are shown whole. YAML has line numbers and the `kubectl` command that fetches the same object. |
 
@@ -33,11 +33,13 @@ Where a table has a count of resources per row (managed resources per provider, 
 
 ## Charts
 
-Charts are on Overview, where the question is "how much, and where", and nowhere a number in a table already answers it. The page has to be worth opening on a good day too, so it shows what exists and where it lives, not only what is broken.
+Charts are on Overview, where the question is "how much, and where", and nowhere a number in a table already answers it. The page is laid out the same whether the cluster is well or not, so nothing moves when something breaks, and every part is worth reading on a good day: it shows what exists and where it lives, not only what is broken.
 
-- **The verdict** leads: one sentence, and one tall bar of every resource split into healthy, unhealthy and other, each part labelled with its share.
-- **Headline tiles** for the three workload totals and packages: the number, a bar, and the share not ready in words.
-- **Three cuts of the same resources**: managed resources by provider, composites by API, everything by namespace. One row per name, bars on one scale so length is how much there is, with the part that is not ready in red. Sorted by size.
+- **The verdict** leads: one sentence, the totals beside it, and one thin bar of every resource split into healthy, unhealthy, not ready yet and switched off.
+- **What is running** is a map of tiles: one per provider, kind, API or namespace, whichever it is grouped by. A tile's area is how many resources it has and its colour is the share of them that is not ready, in four steps. Selecting a tile opens the resource list filtered to it, and to what is not ready when it has any. The map never draws more than 24 tiles: whatever has something not ready gets a tile first, then the largest, and the rest are added up in a last one. No tile is drawn smaller than one that holds its name, so areas are close to proportional, not exact; the figures on the tiles are. The grouping is kept in the address.
+- **Platform** is always the same six lines, in the order one breaks the next: providers, functions, configurations, APIs, compositions, and what resources point at. A line that fails names the worst offender, links to it, and says how many resources behind it are not ready; the others open under it.
+- **Last 24 hours** is a bar per hour: resources that became healthy drawn up, those that became unhealthy drawn down, on one scale. It tells a fresh problem from an old one. It is read from when each resource got into the state it is in now, because nothing here stores history: a resource that changed twice is counted once, where it ended up.
+- **Most common errors**: the four most reported, each leading to the resources that report it.
 - **Ranked bars** under each count in the errors table.
 
 "Quiet when well" is a rule for lists, where the job is to find the exception. A chart's job is to show the whole, so here healthy is green and present, and a healthy cluster is a green page with real numbers on it instead of an empty one.
@@ -83,7 +85,7 @@ The sidebar is ordered the way the question is asked: what kind of thing, is it 
 - A composite that is not ready says why at the top of its page: the reasons its parts give, grouped, with a count each and the one that can be acted on first. Its own conditions rarely say more than "not ready"; the cause is on its parts, often the same one many times over. A part that gives no reason is listed last, as waiting.
 - A composite's page has "Show the first one" next to its not-ready count: it opens the tree on what is wrong with the first failing leaf selected.
 - A composition says how its composites are spread over its revisions, and a composite says whether it is on the current one: after a change, which picked it up and which did not is the question, and it should not take opening each composite to answer.
-- What resources point at that does not exist (a provider config, a composition, a revision, a function) is a platform problem on the overview, with how many point at it. Each resource says "(not found)" on its own page; added up, it is usually the reason many of them fail.
+- What resources point at that does not exist (a provider config, a composition, a revision, a function) fails a platform check on the overview, with how many of what points at it are not ready. Each resource says "(not found)" on its own page; added up, it is usually the reason many of them fail.
 - "Not ready" means unhealthy or not ready yet. What is inactive on purpose (an old package revision, a managed resource definition nobody activated) is its own grey state and is never counted as a problem.
 
 ## Keeping the reader's place
