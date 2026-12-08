@@ -348,3 +348,43 @@ func TestSuggest(t *testing.T) {
 		t.Errorf("unknown key: %d", resp.StatusCode)
 	}
 }
+
+func TestPipeline(t *testing.T) {
+	const path = "/apis/apiextensions.crossplane.io/v1/compositions/xdatabase-aws"
+	api := &fakeAPI{bodies: map[string]string{path: `{
+		"apiVersion": "apiextensions.crossplane.io/v1", "kind": "Composition", "metadata": {"name": "xdatabase-aws", "uid": "comp"},
+		"spec": {"mode": "Pipeline", "pipeline": [
+			{"step": "render", "functionRef": {"name": "function-kcl"}, "input": {"apiVersion": "krm.kcl.dev/v1alpha1", "kind": "KCLInput", "spec": {"source": "items = []"}},
+			 "credentials": [{"name": "registry", "source": "Secret", "secretRef": {"namespace": "crossplane-system", "name": "pull"}}]},
+			{"step": "ready", "functionRef": {"name": "function-gone"}}]}}`}}
+	s, _ := platform(t, api)
+	var out struct {
+		Mode  string
+		Steps []struct {
+			Name, Function, Input string
+			Object                *struct{ UID, Kind string }
+			Credentials           []string
+		}
+	}
+	if code := get(t, s.URL+"/api/v1/objects/comp/pipeline", &out); code != 200 {
+		t.Fatalf("pipeline = %d", code)
+	}
+	if out.Mode != "Pipeline" || len(out.Steps) != 2 {
+		t.Fatalf("pipeline = %+v", out)
+	}
+	a, b := out.Steps[0], out.Steps[1]
+	if a.Name != "render" || a.Function != "function-kcl" || a.Object == nil || a.Object.Kind != "Function" ||
+		!strings.Contains(a.Input, "kind: KCLInput") || len(a.Credentials) != 1 || a.Credentials[0] != "registry" {
+		t.Errorf("first step = %+v", a)
+	}
+	// A step may name a function that is not installed: that is the finding.
+	if b.Function != "function-gone" || b.Object != nil || b.Input != "" {
+		t.Errorf("second step = %+v", b)
+	}
+	// The Secret a step's credentials point at is named in the object, and never asked for.
+	for _, asked := range api.asked {
+		if strings.Contains(asked, "secrets") {
+			t.Errorf("asked the API server for %s", asked)
+		}
+	}
+}

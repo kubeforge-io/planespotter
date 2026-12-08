@@ -78,6 +78,14 @@ The sidebar is ordered the way the question is asked: what kind of thing, is it 
 - A composite's page has "Show the first one" next to its not-ready count: it opens the tree on what is wrong with the first failing leaf selected.
 - "Not ready" means unhealthy or not ready yet. What is inactive on purpose (an old package revision, a managed resource definition nobody activated) is its own grey state and is never counted as a problem.
 
+## Keeping the reader's place
+
+Opening a resource from the list and going back returns to the same rows at the same scroll position, however many pages had been loaded. Following a link to the list starts it afresh. A detail drawer over the list was considered for the same purpose and rejected: an object's page, with its graph, does not fit in one.
+
+## Pipelines
+
+A composition, a composition revision and an operation open on a Pipeline tab: the steps in the order they run, the function each calls with its health, and each step's input on request. A step whose function is missing or not healthy is marked, because that is what stops everything the pipeline renders, and the YAML does not say it. Inputs are read from the API server when the tab opens; they are not kept in memory.
+
 ## Width
 
 Pages use the window's width. A table's columns are either a width in pixels, for values of known size such as a state or a condition, or a share of what those leave (`"2fr"`). So no column is squeezed beside an empty one, and a table scrolls sideways only below about 1200 pixels.

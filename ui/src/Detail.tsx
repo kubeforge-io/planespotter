@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
 import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, categoryName, Section, State, Table } from "./parts";
-import { Events, Yaml } from "./Raw";
+import { Events, Pipeline, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
 import { Viewport } from "./Viewport";
 
-type Tab = "composition" | "yaml" | "events";
+type Tab = "composition" | "pipeline" | "yaml" | "events";
+
+// The kinds that run a function pipeline.
+const PIPELINED = ["Composition", "CompositionRevision", "Operation", "CronOperation", "WatchOperation"];
 
 // The open tab lives in the address, so a link to an object's YAML is a
 // link to its YAML.
@@ -81,7 +84,11 @@ export function Detail({ uid }: { uid: string }) {
   };
   // A composite opens on what it composes; anything else on its YAML.
   const hasTree = nodes.length > 1;
-  const shown = tab === "composition" && !hasTree ? "yaml" : tab || (hasTree ? "composition" : "yaml");
+  const hasPipeline = obj.category !== "composite" && obj.category !== "claim" && PIPELINED.includes(obj.kind) && obj.apiVersion.includes("crossplane.io/");
+  // A composite opens on what it composes, a composition on its pipeline,
+  // anything else on its YAML.
+  const first = hasTree ? "composition" : hasPipeline ? "pipeline" : "yaml";
+  const shown = (tab === "composition" && !hasTree) || (tab === "pipeline" && !hasPipeline) ? first : tab || first;
   const fullName = `${obj.namespace ? `${obj.namespace}/` : ""}${obj.name}`;
   const stale = !!obj.observedGeneration && obj.observedGeneration < obj.generation;
 
@@ -168,9 +175,11 @@ export function Detail({ uid }: { uid: string }) {
             </span>
           </button>
         )}
+        {hasPipeline && <button className={shown === "pipeline" ? "on" : ""} onClick={() => setTab("pipeline")}>Pipeline</button>}
         <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}>YAML</button>
         <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
       </div>
+      {shown === "pipeline" && <Pipeline uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "yaml" && <Yaml uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "events" && <Events uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "composition" && (

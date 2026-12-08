@@ -45,6 +45,7 @@ func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/yaml", func(w http.ResponseWriter, r *http.Request) { rawYAML(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/pipeline", func(w http.ResponseWriter, r *http.Request) { pipeline(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/events", func(w http.ResponseWriter, r *http.Request) { events(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) { overview(ix, w, r) })
 	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) { packages(ix, w, r) })

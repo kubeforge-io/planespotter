@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { getEvents, getYAML, type KubeEvent, type RawObject } from "./api";
-import { Ago, Copy, Enum, Table } from "./parts";
+import { getEvents, getPipeline, getYAML, type KubeEvent, type PipelineStep, type RawObject } from "./api";
+import { Ago, Copy, Enum, ObjectLink, Table } from "./parts";
 
 // Yaml shows the object as the API server holds it now. It is fetched when
 // opened and again whenever the object's resourceVersion moves.
@@ -126,5 +126,67 @@ export function Events({ uid, resourceVersion }: { uid: string; resourceVersion:
         ))}
       </tbody>
     </Table>
+  );
+}
+
+// Pipeline shows the steps a composition or an operation runs, in the order
+// they run: which function each calls, whether that function is there and
+// well, and what the step hands it. A pipeline is only as healthy as its
+// functions, and the YAML does not say which of them is broken.
+export function Pipeline({ uid, resourceVersion }: { uid: string; resourceVersion: string }) {
+  const [data, setData] = useState<{ mode: string; steps: PipelineStep[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ctl = new AbortController();
+    getPipeline(uid, ctl.signal)
+      .then((d) => {
+        setData(d);
+        setError("");
+      })
+      .catch((e) => e.name !== "AbortError" && setError(e.message));
+    return () => ctl.abort();
+  }, [uid, resourceVersion]);
+  if (error) return <p className="error">{error}</p>;
+  if (!data) return <p className="empty">Fetching from the API server</p>;
+  if (data.steps.length === 0)
+    return <p className="empty">{data.mode && data.mode !== "Pipeline" ? `This composition uses mode ${data.mode}, not a function pipeline.` : "This object defines no pipeline steps."}</p>;
+  const broken = data.steps.filter((s) => !s.object || s.object.state === "unhealthy");
+  return (
+    <div className="pipeline">
+      <p className={broken.length ? "bad" : "dim"}>
+        {data.steps.length} {data.steps.length === 1 ? "step" : "steps"}, run in this order.{" "}
+        {broken.length > 0
+          ? `${broken.length === 1 ? "One calls a function that is" : `${broken.length} call functions that are`} missing or not healthy, so nothing this pipeline renders can become ready.`
+          : "Every function they call is installed and healthy."}
+      </p>
+      <ol>
+        {data.steps.map((s, i) => (
+          <li key={i} className={!s.object || s.object.state === "unhealthy" ? "broken" : ""}>
+            <span className="no">{i + 1}</span>
+            <div className="card">
+              <div className="head">
+                <span className="mono step">{s.name}</span>
+                <span className="dim">calls</span>
+                {s.object ? <ObjectLink o={s.object} kind={false} /> : <span className="bad"><span className="mono">{s.function || "no function"}</span>, which is not installed</span>}
+                {s.object?.state === "unhealthy" && <span className="bad">not healthy</span>}
+                {s.credentials?.map((c) => <Enum key={c} v={`credentials: ${c}`} title="A credential this step passes to its function. Planespotter reads its name, never the Secret" />)}
+              </div>
+              {s.object?.summary && <p className="bad">{s.object.summary}</p>}
+              {s.input ? (
+                <details>
+                  <summary>Input <span className="dim">{s.input.split("\n").length - 1} lines</span></summary>
+                  <div className="snippet">
+                    <pre>{s.input}</pre>
+                    <Copy text={s.input} />
+                  </div>
+                </details>
+              ) : (
+                <p className="dim">No input.</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

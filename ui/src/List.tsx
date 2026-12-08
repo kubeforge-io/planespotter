@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getFilterKeys, getFilterValues, getObjects, NOT_READY, type FilterKey, type Page, type Row, type Status } from "./api";
 import { Filter } from "./Filter";
 import { useRevision } from "./live";
 import { Ago, Bar, CATEGORIES, Cond, group, rowGo, State, Table } from "./parts";
-import { Link } from "./router";
+import { arrivedBy, leftAt, Link } from "./router";
 
 const FACET_ROWS = 10;
 
@@ -31,10 +31,32 @@ const words = (q: string) => q.split(/\s+/).filter(Boolean);
 // A filter can spell namespace either way; a facet has to recognise both.
 const has = (q: string, key: string, value: string) => words(q).some((w) => w === term(key, value) || (key === "ns" && w === term("namespace", value)));
 
+// kept is the list as its reader left it: the rows loaded so far and how
+// far down they had scrolled. Opening a resource and coming back returns
+// to that row, not to the top of the first page.
+const kept = new Map<string, { page: Page; rows: Row[]; y: number }>();
+
 export function List(_: { status: Status | null }) {
   const [q, setQ] = useQueryParam();
-  const [page, setPage] = useState<Page | null>(null);
-  const [rows, setRows] = useState<Row[]>([]);
+  // Only going back restores; following a link to the list starts afresh.
+  const [was] = useState(() => (arrivedBy === "history" ? kept.get(q) : undefined));
+  const [page, setPage] = useState<Page | null>(was?.page ?? null);
+  const [rows, setRows] = useState<Row[]>(was?.rows ?? []);
+  const restored = useRef(!!was);
+  const now = useRef({ q, page, rows });
+  now.current = { q, page, rows };
+  useLayoutEffect(() => {
+    // After the browser's own attempt, which comes too early: the rows
+    // are not on the page yet when it tries.
+    if (was) {
+      scrollTo(0, was.y);
+      requestAnimationFrame(() => scrollTo(0, was.y));
+    }
+    return () => {
+      const { q, page, rows } = now.current;
+      if (page) kept.set(q, { page, rows, y: leftAt >= 0 ? leftAt : scrollY });
+    };
+  }, []);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [keys, setKeys] = useState<FilterKey[]>([]);
@@ -43,8 +65,19 @@ export function List(_: { status: Status | null }) {
   // Refetch on a new query and when the cluster changes, unless more pages
   // have been loaded: replacing those under the reader would lose their place.
   const rev = useRevision();
-  const paged = rows.length > 100;
+  const asked = useRef<string | null>(null);
   useEffect(() => {
+    // What was restored is shown as it was left; the next change in the
+    // cluster or in the filter fetches again.
+    if (restored.current) {
+      restored.current = false;
+      asked.current = q;
+      return;
+    }
+    // The cluster changed but the filter did not: with more pages loaded,
+    // leave them alone, or the reader loses their place.
+    if (asked.current === q && now.current.rows.length > 100) return;
+    asked.current = q;
     const ctl = new AbortController();
     getObjects(q, undefined, ctl.signal)
       .then((p) => {
@@ -54,7 +87,7 @@ export function List(_: { status: Status | null }) {
       })
       .catch((e) => e.name !== "AbortError" && setError(e.message));
     return () => ctl.abort();
-  }, [q, paged ? 0 : rev]);
+  }, [q, rev]);
 
   const more = () => {
     if (!page?.nextCursor) return;
@@ -271,7 +304,7 @@ function Values(props: { title: string; hint: string; k: string; counts?: Record
         ))}
       </ul>
       {entries.length > visible.length || all ? (
-        <button className="quiet more" onClick={() => setAll(!all)}>
+        <button className="quiet showall" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${entries.length}`}
         </button>
       ) : null}
@@ -329,7 +362,7 @@ function Categories({ page, q, toggle, active, clear }: { page: Page; q: string;
                   ))}
                   {mine.length > FACET_ROWS && (
                     <li>
-                      <button className="quiet more" onClick={() => flip(all, setAll, c.id)}>{all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}</button>
+                      <button className="quiet showall" onClick={() => flip(all, setAll, c.id)}>{all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}</button>
                     </li>
                   )}
                 </ul>

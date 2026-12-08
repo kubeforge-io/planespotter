@@ -201,6 +201,14 @@ const enc = encodeURIComponent;
 export const getYAML = (uid: string, signal?: AbortSignal) => get<RawObject>(`/api/v1/objects/${enc(uid)}/yaml`, signal);
 export const getEvents = (uid: string, signal?: AbortSignal) =>
   get<{ events: KubeEvent[]; unavailable?: string }>(`/api/v1/objects/${enc(uid)}/events`, signal);
+export interface PipelineStep {
+  name: string;
+  function: string;
+  object?: Row;
+  input?: string;
+  credentials?: string[];
+}
+export const getPipeline = (uid: string, signal?: AbortSignal) => get<{ mode: string; steps: PipelineStep[] }>(`/api/v1/objects/${enc(uid)}/pipeline`, signal);
 export const getPackages = (signal?: AbortSignal) => get<{ packages: Package[] }>("/api/v1/packages", signal);
 export const getApis = (signal?: AbortSignal) => get<{ apis: ApiDef[] }>("/api/v1/apis", signal);
 export const getOverview = (signal?: AbortSignal) => get<Overview>("/api/v1/overview", signal);

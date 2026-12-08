@@ -24,7 +24,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 | APIs | Every CompositeResourceDefinition, the compositions behind it, and how many composites and claims use it |
 | Packages | Providers, functions and configurations, with the kinds and resources each provider answers for |
 | Errors | Failing resources grouped by what they report |
-| Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose |
+| Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose; compositions and operations add their function pipeline, step by step |
 
 It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
 

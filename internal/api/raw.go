@@ -40,16 +40,16 @@ func objectPath(k index.Kind, o *semantics.Obj) string {
 // is where a value someone once applied in clear text would linger.
 var hiddenAnnotations = []string{"kubectl.kubernetes.io/last-applied-configuration"}
 
-// rawYAML fetches the object as it is now and returns it as YAML. Nothing
-// is cached: what is shown is what the API server holds at this moment.
-func rawYAML(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) {
-	o, ok := ix.Get(r.PathValue("uid"))
-	if !ok {
+// full fetches the object as the API server holds it now. Nothing is
+// cached. It answers the request itself when the object cannot be had.
+func full(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) (obj, meta map[string]any, k index.Kind, o *semantics.Obj, ok bool) {
+	o, found := ix.Get(r.PathValue("uid"))
+	if !found {
 		writeError(w, http.StatusNotFound, "no such object; it may have been deleted")
 		return
 	}
-	k, ok := ix.KindByID(o.KindID)
-	if !ok || c == nil {
+	k, found = ix.KindByID(o.KindID)
+	if !found || c == nil {
 		writeError(w, http.StatusServiceUnavailable, "the API server cannot be asked for this object")
 		return
 	}
@@ -59,16 +59,25 @@ func rawYAML(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer resp.Body.Close()
-	var obj map[string]any
 	dec := json.NewDecoder(resp.Body)
 	dec.UseNumber() // keep numbers exactly as the API server wrote them
 	if err := dec.Decode(&obj); err != nil {
 		writeError(w, http.StatusBadGateway, "the API server's answer could not be read")
 		return
 	}
-	meta, _ := obj["metadata"].(map[string]any)
+	meta, _ = obj["metadata"].(map[string]any)
 	if uid, _ := meta["uid"].(string); uid != o.UID {
 		writeError(w, http.StatusNotFound, "this object was deleted and another now has its name")
+		return
+	}
+	return obj, meta, k, o, true
+}
+
+// rawYAML returns the object as YAML: what is shown is what the API server
+// holds at this moment.
+func rawYAML(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) {
+	obj, meta, k, o, ok := full(ix, c, w, r)
+	if !ok {
 		return
 	}
 	var hidden []string
@@ -109,6 +118,70 @@ func rawYAML(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"yaml": out.String(), "resourceVersion": rv, "hidden": hidden, "command": cmd + " -o yaml",
 	})
+}
+
+// step is one step of a function pipeline, as a composition, a composition
+// revision or an operation defines it.
+type step struct {
+	Name     string `json:"name"`
+	Function string `json:"function"`
+	// Object is the function, when it is installed.
+	Object *row `json:"object,omitempty"`
+	// Input is what the step hands its function, as YAML.
+	Input string `json:"input,omitempty"`
+	// Credentials names what the step passes on. Secrets are named in the
+	// object, never read.
+	Credentials []string `json:"credentials,omitempty"`
+}
+
+// pipeline returns the steps a composition or an operation runs, in order,
+// each with the function it calls and what it hands it. The steps are read
+// from the object as it is now: their inputs are not kept in memory.
+func pipeline(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) {
+	obj, _, _, _, ok := full(ix, c, w, r)
+	if !ok {
+		return
+	}
+	spec, _ := obj["spec"].(map[string]any)
+	// Scheduled and watching operations keep theirs in a template.
+	if t, _ := spec["operationTemplate"].(map[string]any); t != nil {
+		spec, _ = t["spec"].(map[string]any)
+	}
+	mode, _ := spec["mode"].(string)
+	raw, _ := spec["pipeline"].([]any)
+	rel := &relator{ix: ix}
+	fns := map[string]*semantics.Obj{}
+	for _, f := range rel.core("Function") {
+		fns[f.Name] = f
+	}
+	steps := []step{}
+	for _, e := range raw {
+		m, _ := e.(map[string]any)
+		st := step{}
+		st.Name, _ = m["step"].(string)
+		if ref, _ := m["functionRef"].(map[string]any); ref != nil {
+			st.Function, _ = ref["name"].(string)
+		}
+		if f := fns[st.Function]; f != nil {
+			fr := toRow(f)
+			st.Object = &fr
+		}
+		if in, ok := m["input"]; ok && in != nil {
+			if y, err := yaml.Marshal(in); err == nil {
+				st.Input = string(y)
+			}
+		}
+		creds, _ := m["credentials"].([]any)
+		for _, cr := range creds {
+			if cm, _ := cr.(map[string]any); cm != nil {
+				if n, _ := cm["name"].(string); n != "" {
+					st.Credentials = append(st.Credentials, n)
+				}
+			}
+		}
+		steps = append(steps, st)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mode": mode, "steps": steps})
 }
 
 func orderedKeys(obj map[string]any) []string {

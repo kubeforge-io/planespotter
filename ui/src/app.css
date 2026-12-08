@@ -211,7 +211,7 @@ aside.facets { width: 256px; flex: none; position: sticky; top: 12px; align-self
 .facets ul.kinds { margin: 0 0 4px 8px; border-left: 1px solid var(--line); padding-left: 9px; }
 .facets ul.kinds button { color: var(--dim); font-size: 12.5px; padding-top: 2px; padding-bottom: 2px; }
 .facets ul.kinds button.on { color: var(--panel); }
-.facets button.more { padding: 2px 6px; font-size: 12px; width: auto; }
+.facets button.showall { padding: 2px 6px; font-size: 12px; width: auto; }
 main { flex: 1; min-width: 0; }
 .count { color: var(--dim); margin: 0 0 8px; }
 .msgcell { display: flex; gap: 8px; }
@@ -382,3 +382,21 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
   .body { flex-direction: column; }
   aside.facets { width: 100%; position: static; max-height: none; }
 }
+
+/* A pipeline: numbered steps down a line, each a card. */
+.pipeline > p { margin: 0 0 12px; }
+.pipeline ol { list-style: none; margin: 0; padding: 0; }
+.pipeline li { position: relative; display: flex; gap: 12px; padding-bottom: 12px; }
+.pipeline li::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: var(--line); }
+.pipeline li:last-child::before { display: none; }
+.pipeline .no { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--chip); color: var(--dim); font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.pipeline li.broken .no { background: var(--bad); color: #fff; }
+.pipeline .card { flex: 1; min-width: 0; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.pipeline li.broken .card { border-color: var(--bad); }
+.pipeline .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.pipeline .step { font-weight: 600; font-size: 13px; }
+.pipeline .card p { margin: 6px 0 0; }
+.pipeline details { margin-top: 6px; }
+.pipeline summary { cursor: pointer; color: var(--accent); width: max-content; }
+.pipeline .snippet { margin: 8px 0 0; }
+.pipeline .snippet pre { flex: 1; max-height: 420px; }
