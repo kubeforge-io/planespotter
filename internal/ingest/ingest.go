@@ -21,6 +21,8 @@ type Options struct {
 	SyncConcurrency int
 	// PageSize is the LIST page size where streaming lists are unavailable.
 	PageSize int
+	// Retry is the first delay after a failed request. Zero means one second.
+	Retry time.Duration
 }
 
 // Ingester owns every watch Planespotter holds.
@@ -69,7 +71,7 @@ func (g *Ingester) Run(ctx context.Context) {
 	go g.followComposed(ctx)
 	f := &follower[crd, *crd]{
 		c: g.c, path: "/apis/apiextensions.k8s.io/v1/customresourcedefinitions", pageSize: 100,
-		streaming: &g.streaming, sink: &crdSink{g: g, ctx: ctx},
+		streaming: &g.streaming, sink: &crdSink{g: g, ctx: ctx}, retry: g.opts.Retry,
 	}
 	f.run(ctx)
 }
@@ -252,6 +254,8 @@ func (s *crdSink) failed(err error) {
 	s.g.log.Error("cannot follow CustomResourceDefinitions", "error", err)
 }
 
+func (s *crdSink) resumed() { s.g.log.Info("following CustomResourceDefinitions again") }
+
 // start begins following a kind, or restarts it if its version or scope changed.
 func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind, path, selector, mrd string) {
 	g.mu.Lock()
@@ -270,7 +274,7 @@ func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind, path
 
 	g.ix.SetKind(k)
 	f := &follower[slim, *slim]{c: g.c, path: path, selector: selector, pageSize: g.opts.PageSize, streaming: &g.streaming,
-		sink: &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}}
+		sink: &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}, retry: g.opts.Retry}
 	go f.run(wctx)
 }
 
@@ -390,4 +394,11 @@ func (s *kindSink) failed(err error) {
 	}
 	s.g.ix.SetKindState(s.kind.ID, state, err.Error())
 	s.g.log.Warn("cannot follow kind", "kind", s.kind.ID, "state", state, "error", err)
+}
+
+// resumed clears the failure: the watch continues from where it stopped,
+// so what the index holds of this kind is current again.
+func (s *kindSink) resumed() {
+	s.g.ix.SetKindState(s.kind.ID, index.KindSynced, "")
+	s.g.log.Info("following kind again", "kind", s.kind.ID)
 }

@@ -178,14 +178,26 @@ func serve(args []string) error {
 
 func run(ctx context.Context, ln net.Listener, h http.Handler) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Requests in flight get to finish. Event streams never do, so
+		// after the grace period whatever is left is closed.
+		shut, cancel := context.WithTimeout(context.Background(), drainTimeout)
 		defer cancel()
-		srv.Shutdown(shut)
+		if srv.Shutdown(shut) != nil {
+			srv.Close()
+		}
 	}()
+	// Serve returns as soon as Shutdown begins, not when it is done.
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-drained
 	return nil
 }
+
+// drainTimeout is how long requests in flight have to finish at shutdown.
+// The chart's termination grace period is longer.
+var drainTimeout = 5 * time.Second
