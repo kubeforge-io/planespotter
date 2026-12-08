@@ -179,15 +179,16 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid 
 /* The sidebar: sections fold, a category is heavier than a kind inside it,
    and the only colour is where something is not ready. */
 aside.facets { width: 256px; flex: none; position: sticky; top: 12px; align-self: flex-start; max-height: calc(100vh - 24px); overflow-y: auto; padding-right: 4px; }
-.facets .key { display: flex; justify-content: flex-end; gap: 8px; margin: 0 6px -18px 0; font-size: 11px; color: var(--dim); pointer-events: none; }
-.facets .key b { color: var(--bad); font-weight: 600; }
+/* The legend for the two numbers sits in the first heading, over their columns. */
+.facets h3 .key { display: inline-flex; gap: 8px; margin-right: 6px; font-size: 11px; font-weight: 400; color: var(--dim); white-space: nowrap; }
+.facets h3 .key b { color: var(--bad); font-weight: 600; }
+.facets h3 .key span { min-width: 5ch; text-align: right; }
 .facets section { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .facets section:last-child { border-bottom: 0; }
 .facets h3 { display: flex; align-items: center; margin: 0 0 2px; font-size: 12px; font-weight: 600; }
 .facets h3 .fold { display: flex; flex: 1; align-items: center; gap: 4px; border: 0; background: none; padding: 3px 6px 3px 0; font: inherit; color: var(--text); text-align: left; }
-.facets h3 .fold:disabled { opacity: 1; cursor: default; }
 .facets h3 .tw-arrow { width: 14px; color: var(--dim); text-align: center; }
-.facets h3 .n { margin-left: auto; font-weight: 400; }
+.facets h3 .n { font-weight: 400; margin-right: 6px; }
 .facets h3 .quiet { padding: 0 6px; font-size: 12px; font-weight: 400; }
 .facets section.active h3 .fold { color: var(--accent); }
 .facets ul { list-style: none; margin: 0; padding: 0; }
@@ -199,6 +200,12 @@ aside.facets { width: 256px; flex: none; position: sticky; top: 12px; align-self
 .facets li button:hover { background: var(--line); }
 .facets li button.on { background: var(--accent); color: var(--panel); }
 .facets .n { position: relative; display: inline-flex; gap: 8px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Totals keep one column and what is not ready another, whatever their length. */
+.facets .n > span { min-width: 5ch; text-align: right; }
+/* An option the rest of the filter leaves empty stays in its place, greyed. */
+.facets li button.zero:not(.on) { color: var(--faint); }
+.facets li button.zero:not(.on) .n, .facets li button.zero:not(.on) .dot { color: var(--faint); }
+.facets li button.zero:not(.on) > span:first-of-type { color: var(--faint) !important; font-weight: 400 !important; }
 .facets .n b { color: var(--bad); font-weight: 600; }
 .facets li button.on .n, .facets li button.on .n b { color: inherit; }
 .facets .dot { align-self: center; margin-right: 0; }
@@ -400,3 +407,5 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .pipeline summary { cursor: pointer; color: var(--accent); width: max-content; }
 .pipeline .snippet { margin: 8px 0 0; }
 .pipeline .snippet pre { flex: 1; max-height: 420px; }
+
+.crumbs .here { color: var(--text); font-weight: 500; }
