@@ -72,11 +72,20 @@ jobs:
         run: |
           helm repo add crossplane-stable https://charts.crossplane.io/stable
           helm install crossplane crossplane-stable/crossplane -n crossplane-system --create-namespace --wait --timeout 5m
+      # Everything optional is switched on, so the API server checks it:
+      # the HTTPRoute against the Gateway API's own schema, and the
+      # NetworkPolicy by the replicas still reaching each other.
+      - name: Install the Gateway API
+        run: kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
       - name: Install Planespotter
         run: |
           helm install planespotter charts/planespotter -n planespotter --create-namespace \
             --set image.repository=planespotter --set image.tag=ci --set replicaCount=2 \
+            --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=none' \
+            --set 'httpRoute.hostnames[0]=planespotter.example.com' --set httpRoute.timeouts.request=0s \
+            --set networkPolicy.enabled=true \
             --wait --timeout 5m
+          kubectl -n planespotter get httproute,networkpolicy,pdb
       - name: It syncs, reads what it should and nothing else
         run: hack/smoke.sh
       - name: Logs on failure

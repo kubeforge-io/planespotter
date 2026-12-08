@@ -96,7 +96,7 @@ With plain Helm, run `helm registry login ghcr.io` first and add `--set 'imagePu
 
 ## Configure
 
-The values that matter. The rest (scheduling, labels, annotations, service) is in [values.yaml](charts/planespotter/values.yaml).
+The values that matter. All of them are in the [chart's README](charts/planespotter/README.md). A value the chart does not know is rejected.
 
 | Value | Default | What it does |
 | --- | --- | --- |
@@ -108,7 +108,28 @@ The values that matter. The rest (scheduling, labels, annotations, service) is i
 | `rbac.events` | `true` | Read Events, for the Events tab |
 | `rbac.extraRules` | `[]` | Read access to kinds your composites compose that are not Crossplane's, such as ConfigMaps. Only `get`, `list` and `watch`, never Secrets |
 | `imagePullSecrets` | `[]` | Pull secrets for the image |
-| `ingress.enabled` | `false` | See the warning below before turning it on |
+| `httpRoute.enabled` | `false` | A Gateway API HTTPRoute to your Gateway, named in `httpRoute.parentRefs`. See the warning below first |
+| `ingress.enabled` | `false` | A classic Ingress, for clusters without a Gateway |
+| `networkPolicy.enabled` | `false` | Only the replicas and the peers in `networkPolicy.ingressFrom` may connect to the pods |
+
+Behind a Gateway, with the gateway's namespace let through the NetworkPolicy:
+
+```yaml
+values:
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: internal
+        namespace: gateway-system
+    hostnames:
+      - planespotter.example.com
+  networkPolicy:
+    enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: gateway-system
+```
 
 > **There is no authentication yet.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
 

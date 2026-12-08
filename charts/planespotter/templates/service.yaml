@@ -4,6 +4,9 @@ metadata:
   name: {{ include "planespotter.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels: {{- include "planespotter.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: {{ .Values.service.type }}
   selector: {{- include "planespotter.selectorLabels" . | nindent 4 }}

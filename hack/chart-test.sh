@@ -29,4 +29,19 @@ done
 out=$(helm template ps $chart --set-json 'rbac.extraRules=[{"apiGroups":[""],"resources":["configmaps"]}]')
 grep -q '"configmaps"' <<<"$out"
 if grep 'verbs:' <<<"$out" | grep -vE "$read_only"; then exit 1; fi
+
+# Exposure is off by default, and an HTTPRoute must name its Gateway.
+out=$(helm template ps $chart)
+if grep -qE '^kind: (HTTPRoute|Ingress|NetworkPolicy)$' <<<"$out"; then echo "chart: exposed by default" >&2; exit 1; fi
+if helm template ps $chart --set httpRoute.enabled=true >/dev/null 2>&1; then
+  echo "chart: rendered an HTTPRoute without parentRefs" >&2; exit 1
+fi
+out=$(helm template ps $chart --set replicaCount=2 --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw' \
+  --set 'httpRoute.hostnames[0]=ps.example.com' --set networkPolicy.enabled=true --set ingress.enabled=true --set ingress.host=ps.example.com)
+for kind in HTTPRoute Ingress NetworkPolicy PodDisruptionBudget; do
+  grep -q "^kind: $kind\$" <<<"$out" || { echo "chart: no $kind rendered" >&2; exit 1; }
+done
+
+# A value the chart does not know is a mistake, not something to ignore.
+if helm template ps $chart --set replicas=2 >/dev/null 2>&1; then echo "chart: accepted an unknown value" >&2; exit 1; fi
 echo "chart: ok"

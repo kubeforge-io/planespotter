@@ -3,16 +3,22 @@
 # the release namespace: one ingests and answers, the others forward to it.
 # Extra replicas add availability, not capacity.
 replicaCount: 1
+# Old ReplicaSets kept for a rollback.
+revisionHistoryLimit: 3
 
 image:
   repository: ghcr.io/kubeforge-io/planespotter
   # Defaults to the chart's appVersion.
   tag: ""
+  # Pins the image, as sha256:... Used with the tag if both are set.
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
 nameOverride: ""
 fullnameOverride: ""
+# Labels added to everything the chart creates.
+commonLabels: {}
 
 # Name shown in the UI, to tell clusters apart.
 clusterName: ""
@@ -38,24 +44,71 @@ rbac:
 
 serviceAccount:
   create: true
+  # Defaults to the release's full name; "default" if create is false.
   name: ""
   annotations: {}
 
 # API server requests per second, at most.
 qps: 50
 
+# Further environment variables for the container, such as HTTPS_PROXY.
+extraEnv: []
+
 service:
   type: ClusterIP
   port: 80
+  annotations: {}
 
-# Planespotter has no authentication of its own yet. Put it behind something
-# that does before exposing it.
+# Planespotter has no authentication of its own yet. Whatever you expose it
+# through below must authenticate for it. The UI holds one long-lived stream
+# open for live updates, so a request timeout on the way cuts it every time
+# it fires; the UI reconnects, but turn the timeout off where you can.
+
+# A Gateway API HTTPRoute. The Gateway is yours; name it in parentRefs.
+httpRoute:
+  enabled: false
+  annotations: {}
+  labels: {}
+  # parentRefs:
+  #   - name: internal
+  #     namespace: gateway-system
+  #     sectionName: https
+  parentRefs: []
+  # hostnames:
+  #   - planespotter.example.com
+  hostnames: []
+  # HTTPRouteFilters for the one rule, such as a header modifier or an
+  # ExtensionRef to your gateway's authentication.
+  filters: []
+  # timeouts:
+  #   request: 0s
+  timeouts: {}
+
+# A classic Ingress, for clusters without a Gateway.
 ingress:
   enabled: false
   className: ""
   annotations: {}
+  labels: {}
   host: ""
   tls: []
+
+# Limits who can open a connection to the pods. With nothing in ingressFrom,
+# only the replicas themselves can, and you reach the UI with
+# kubectl port-forward. Add the namespace of your gateway to let it in.
+# Outbound traffic is not restricted. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # ingressFrom:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: gateway-system
+  ingressFrom: []
+
+# With two or more replicas, keeps one available through node drains.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
 
 # Memory grows with the number of resources: allow about 150Mi plus 2Ki per
 # resource. 512Mi covers 150,000.
@@ -66,10 +119,27 @@ resources:
   limits:
     memory: 512Mi
 
+# The defaults meet the "restricted" Pod Security Standard. On OpenShift,
+# unset runAsUser and runAsGroup so that the platform assigns them.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+deploymentAnnotations: {}
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}
 tolerations: []
+# With two or more replicas and neither of the next two set, the replicas
+# prefer different nodes.
 affinity: {}
 topologySpreadConstraints: []
 priorityClassName: ""
