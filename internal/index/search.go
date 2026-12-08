@@ -25,7 +25,12 @@ const facetKind = "Kind"
 const facetCatKind = "CategoryKind"
 
 // facetField maps a facet's name in the API to the field it counts.
-var facetField = map[string]string{"state": "state", "category": "category", "kind": facetCatKind, "namespace": "ns"}
+var facetField = map[string]string{"state": "state", "category": "category", "kind": facetCatKind, "namespace": "ns",
+	"provider": "provider", "providerconfig": "providerconfig", "composition": "composition"}
+
+// facetKey is the filter key a facet's values are picked with.
+var facetKey = map[string]string{"state": "state", "category": "category", "kind": "kind", "namespace": "ns",
+	"provider": "provider", "providerconfig": "providerconfig", "composition": "composition"}
 
 // enter and leave keep the slot table, the bitsets and the error clusters in
 // step with one object. Callers hold mu for writing.
@@ -101,12 +106,14 @@ type Result struct {
 	Total  int
 	Rows   []*semantics.Obj
 	Facets map[string]map[string]int
+	// Unready counts, for the same values, those that are not ready.
+	Unready map[string]map[string]int
 	// Next is set when more rows follow.
 	Next *Cursor
 }
 
 // FacetFields are the fields counted for every list.
-var FacetFields = []string{"state", "category", "kind", "namespace"}
+var FacetFields = []string{"state", "category", "kind", "namespace", "provider", "providerconfig", "composition"}
 
 // Query returns the page of up to limit matching objects after the cursor,
 // with the total and facet counts for the whole result set.
@@ -122,15 +129,36 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 
 	set := ix.match(q)
 
-	res := Result{Total: set.count(), Facets: map[string]map[string]int{}}
+	res := Result{Total: set.count(), Facets: map[string]map[string]int{}, Unready: map[string]map[string]int{}}
+	var notReady bitset
+	for _, st := range []string{"unhealthy", "unknown"} {
+		if b := ix.fields["state"][st]; b != nil {
+			notReady.or(*b)
+		}
+	}
 	for _, f := range FacetFields {
-		counts := map[string]int{}
+		// A facet counts what choosing each of its values would give, so it
+		// leaves its own key out of the filter: with one namespace chosen
+		// the others are still there to add or to switch to.
+		base := set
+		if rest, changed := q.Without(facetKey[f]); changed {
+			base = ix.match(rest)
+		}
+		bad := base.clone()
+		bad.and(notReady)
+		counts, unready := map[string]int{}, map[string]int{}
 		for v, b := range ix.fields[facetField[f]] {
-			if n := set.countAnd(*b); n > 0 {
+			if v == "" {
+				continue
+			}
+			if n := base.countAnd(*b); n > 0 {
 				counts[v] = n
+				if u := bad.countAnd(*b); u > 0 && f != "state" {
+					unready[v] = u
+				}
 			}
 		}
-		res.Facets[f] = counts
+		res.Facets[f], res.Unready[f] = counts, unready
 	}
 	if res.Total == 0 || limit <= 0 {
 		return res

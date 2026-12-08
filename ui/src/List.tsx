@@ -80,11 +80,7 @@ export function List(_: { status: Status | null }) {
       <Filter value={q} onApply={setQ} keys={keys} values={getFilterValues} noun="resources" autoFocus />
       {error && <p className="error">{error}</p>}
       <div className="body">
-        <aside className="facets">
-          <Facet title="State" counts={page?.facets.state ?? {}} active={(v) => has(q, "state", v)} onPick={(v) => toggle("state", v)} />
-          <Categories page={page} q={q} toggle={toggle} />
-          <Facet title="Namespace" counts={page?.facets.namespace ?? {}} active={(v) => has(q, "ns", v)} onPick={(v) => toggle("ns", v)} />
-        </aside>
+        <Sidebar page={page} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
         <main>
           <Summary page={page} shown={rows.length} q={q} setState={setState} />
           <Table cols={[112, "3fr", "1.8fr", "2.6fr", 82, 82, 62, "2.6fr", 58]}>
@@ -174,45 +170,151 @@ function Summary({ page, shown, q, setState }: { page: Page | null; shown: numbe
   );
 }
 
+// The sidebar is how a list of a hundred thousand resources is cut down,
+// so it is ordered the way the question is asked: what kind of thing, is
+// it well, whose is it, and then Crossplane's own cuts: which provider
+// reconciles it, which composition it was made from.
+//
+// Every section answers "what would I get": its counts leave its own
+// filter out, so with one namespace chosen the others are still there to
+// add or to switch to. Beside each count, in red, is how many of those are
+// not ready, which is what says where to look.
+type Toggle = (key: string, value: string) => void;
+
+const STATES: { id: string; hint: string }[] = [
+  { id: "unhealthy", hint: "A condition that decides its health is False" },
+  { id: "unknown", hint: "Not ready yet, and nothing says why: still being created, or not reconciled" },
+  { id: "deleting", hint: "Has a deletion timestamp" },
+  { id: "inactive", hint: "Switched off on purpose: an old package revision, a definition nobody activated" },
+  { id: "healthy", hint: "Nothing that decides its health is False" },
+];
+
+function Sidebar({ page, q, toggle, clear }: { page: Page | null; q: string; toggle: Toggle; clear: (key: string) => void }) {
+  if (!page) return <aside className="facets" />;
+  const f = page.facets, u = page.unready ?? {};
+  const any = (key: string) => words(q).some((w) => new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w));
+  return (
+    <aside className="facets" aria-label="Narrow the list">
+      <p className="key" aria-hidden="true"><b>not ready</b> total</p>
+      <Categories page={page} q={q} toggle={toggle} active={any("category") || any("kind")} clear={() => { clear("category|kind"); }} />
+      <Section title="State" active={any("state")} clear={() => clear("state")}>
+        <ul>
+          {STATES.filter((s) => f.state?.[s.id]).map((s) => (
+            <li key={s.id}>
+              <button className={`${has(q, "state", s.id) ? "on" : ""} state-${s.id}`} onClick={() => toggle("state", s.id)} title={s.hint}>
+                <i className={`dot ${s.id}`} />
+                <span>{s.id}</span>
+                <span className="n">{f.state[s.id].toLocaleString()}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Values title="Namespace" hint="Cluster-scoped resources have none" k="ns" counts={f.namespace} unready={u.namespace} q={q} toggle={toggle} clear={clear} />
+      <Values title="Provider" hint="The provider that reconciles a managed resource" k="provider" counts={f.provider} unready={u.provider} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Composition" hint="The composition a composite resource was made from" k="composition" counts={f.composition} unready={u.composition} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Provider config" hint="The provider config a managed resource uses" k="providerconfig" counts={f.providerconfig} unready={u.providerconfig} q={q} toggle={toggle} clear={clear} closed />
+    </aside>
+  );
+}
+
+// Section is one way of narrowing the list. It can be folded away, and
+// says when it is narrowing, with the way back.
+function Section({ title, hint, count, active, clear, closed, children }: { title: string; hint?: string; count?: number; active: boolean; clear: () => void; closed?: boolean; children: React.ReactNode }) {
+  const [flipped, setFlipped] = useState(false);
+  const open = active || flipped !== !closed;
+  return (
+    <section className={active ? "active" : ""}>
+      <h3>
+        <button className="fold" aria-expanded={open} onClick={() => setFlipped(!flipped)} title={hint} disabled={active}>
+          <span className="tw-arrow">{open ? "▾" : "▸"}</span>
+          {title}
+          {!open && count !== undefined && <span className="n">{count}</span>}
+        </button>
+        {active && <button className="quiet" onClick={clear}>clear</button>}
+      </h3>
+      {open && children}
+    </section>
+  );
+}
+
+// Count is a total and, when some of it is not ready, how many.
+function Count({ n, bad }: { n: number; bad?: number }) {
+  return (
+    <span className="n">
+      {bad ? <b title={`${bad.toLocaleString()} of ${n.toLocaleString()} not ready`}>{bad.toLocaleString()}</b> : null}
+      {n.toLocaleString()}
+    </span>
+  );
+}
+
+// Values lists the values of one key, the ones with most resources first.
+function Values(props: { title: string; hint: string; k: string; counts?: Record<string, number>; unready?: Record<string, number>; q: string; toggle: Toggle; clear: (key: string) => void; closed?: boolean }) {
+  const [all, setAll] = useState(false);
+  const entries = Object.entries(props.counts ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (entries.length === 0) return null;
+  const on = (v: string) => has(props.q, props.k, v);
+  // What is chosen is always shown, however far down the list it is.
+  const visible = all ? entries : [...entries.slice(0, FACET_ROWS), ...entries.slice(FACET_ROWS).filter(([v]) => on(v))];
+  const max = entries[0][1];
+  return (
+    <Section title={props.title} hint={props.hint} count={entries.length} active={entries.some(([v]) => on(v))} clear={() => props.clear(props.k)} closed={props.closed}>
+      <ul>
+        {visible.map(([v, n]) => (
+          <li key={v}>
+            <button className={on(v) ? "on" : ""} onClick={() => props.toggle(props.k, v)} title={v}>
+              <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
+              <span className="mono">{v}</span>
+              <Count n={n} bad={props.unready?.[v]} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {entries.length > visible.length || all ? (
+        <button className="quiet more" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${entries.length}`}
+        </button>
+      ) : null}
+    </Section>
+  );
+}
+
 // Categories is Crossplane's own grouping, with the kinds inside each: a
 // Bucket is found under managed resources, a ProviderRevision under
-// packages. A category opens when it is filtered on, or by its arrow.
-function Categories({ page, q, toggle }: { page: Page | null; q: string; toggle: (key: string, value: string) => void }) {
+// packages. A category opens when it is chosen, or by its arrow.
+function Categories({ page, q, toggle, active, clear }: { page: Page; q: string; toggle: Toggle; active: boolean; clear: () => void }) {
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [all, setAll] = useState<Set<string>>(new Set());
-  const counts = page?.facets.category ?? {};
+  const counts = page.facets.category ?? {}, bad = page.unready?.category ?? {}, badKind = page.unready?.kind ?? {};
   const kinds = new Map<string, [string, number][]>();
-  for (const [k, n] of Object.entries(page?.facets.kind ?? {})) {
+  for (const [k, n] of Object.entries(page.facets.kind ?? {})) {
     const [cat, kind] = k.split("/");
     kinds.set(cat, [...(kinds.get(cat) ?? []), [kind, n]]);
   }
   const present = CATEGORIES.filter((c) => counts[c.id]);
   if (present.length === 0) return null;
-  const max = Math.max(...present.map((c) => counts[c.id]));
   const flip = (set: Set<string>, put: (s: Set<string>) => void, id: string) => {
     const n = new Set(set);
     if (!n.delete(id)) n.add(id);
     put(n);
   };
   return (
-    <section>
-      <h3 className="label">In Crossplane</h3>
+    <Section title="In Crossplane" hint="What a resource is in Crossplane's model. Filter key: category" active={active} clear={clear}>
       <ul>
         {present.map((c) => {
-          const active = has(q, "category", c.id);
+          const on = has(q, "category", c.id);
           const mine = (kinds.get(c.id) ?? []).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-          const open = opened.has(c.id) !== (active || mine.some(([k]) => has(q, "kind", k)) || present.length === 1);
-          const visible = all.has(c.id) ? mine : mine.slice(0, FACET_ROWS);
+          const open = opened.has(c.id) !== (on || mine.some(([k]) => has(q, "kind", k)));
+          const visible = all.has(c.id) ? mine : [...mine.slice(0, FACET_ROWS), ...mine.slice(FACET_ROWS).filter(([k]) => has(q, "kind", k))];
           return (
             <li key={c.id}>
               <div className="cat">
-                <button className="twisty" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the kinds of ${c.many}`} onClick={() => flip(opened, setOpened, c.id)}>
+                <button className="twisty" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the kinds of ${c.many}`} title={`${mine.length} ${mine.length === 1 ? "kind" : "kinds"}`} onClick={() => flip(opened, setOpened, c.id)}>
                   {open ? "▾" : "▸"}
                 </button>
-                <button className={active ? "on" : ""} onClick={() => toggle("category", c.id)} title={c.hint}>
-                  <i className="fill" style={{ width: `${(counts[c.id] / max) * 100}%` }} />
+                <button className={on ? "on" : ""} onClick={() => toggle("category", c.id)} title={c.hint}>
                   <span>{c.many}</span>
-                  <span className="n">{counts[c.id].toLocaleString()}</span>
+                  <Count n={counts[c.id]} bad={bad[c.id]} />
                 </button>
               </div>
               {open && (
@@ -221,13 +323,13 @@ function Categories({ page, q, toggle }: { page: Page | null; q: string; toggle:
                     <li key={k}>
                       <button className={has(q, "kind", k) ? "on" : ""} onClick={() => toggle("kind", k)} title={k}>
                         <span>{k}</span>
-                        <span className="n">{n.toLocaleString()}</span>
+                        <Count n={n} bad={badKind[`${c.id}/${k}`]} />
                       </button>
                     </li>
                   ))}
                   {mine.length > FACET_ROWS && (
                     <li>
-                      <button className="quiet" onClick={() => flip(all, setAll, c.id)}>{all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}</button>
+                      <button className="quiet more" onClick={() => flip(all, setAll, c.id)}>{all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}</button>
                     </li>
                   )}
                 </ul>
@@ -236,37 +338,6 @@ function Categories({ page, q, toggle }: { page: Page | null; q: string; toggle:
           );
         })}
       </ul>
-    </section>
-  );
-}
-
-function Facet(props: { title: string; counts: Record<string, number>; active: (v: string) => boolean; onPick: (v: string) => void }) {
-  const [all, setAll] = useState(false);
-  const entries = Object.entries(props.counts)
-    .filter(([v]) => v !== "")
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (entries.length === 0) return null;
-  const visible = all ? entries : entries.slice(0, FACET_ROWS);
-  const max = entries[0][1];
-  return (
-    <section>
-      <h3 className="label">{props.title}</h3>
-      <ul>
-        {visible.map(([v, n]) => (
-          <li key={v}>
-            <button className={props.active(v) ? "on" : ""} onClick={() => props.onPick(v)} title={v}>
-              <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
-              <span>{v}</span>
-              <span className="n">{n.toLocaleString()}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {entries.length > FACET_ROWS && (
-        <button className="quiet" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${entries.length}`}
-        </button>
-      )}
-    </section>
+    </Section>
   );
 }

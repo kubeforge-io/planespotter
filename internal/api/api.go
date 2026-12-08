@@ -148,8 +148,10 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		Total  int                       `json:"total"`
 		Rows   []row                     `json:"rows"`
 		Facets map[string]map[string]int `json:"facets"`
-		Next   string                    `json:"nextCursor,omitempty"`
-	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets}
+		// Unready counts, per facet value, those that are not ready.
+		Unready map[string]map[string]int `json:"unready"`
+		Next    string                    `json:"nextCursor,omitempty"`
+	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets, Unready: res.Unready}
 	for _, o := range res.Rows {
 		out.Rows = append(out.Rows, toRow(o))
 	}

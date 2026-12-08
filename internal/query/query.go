@@ -127,6 +127,18 @@ func Parse(s string) (Query, error) {
 	return q, nil
 }
 
+// Without returns the query less every term of one key, and whether that
+// took anything out.
+func (q Query) Without(key string) (Query, bool) {
+	var out Query
+	for _, t := range q.Terms {
+		if t.Key != key {
+			out.Terms = append(out.Terms, t)
+		}
+	}
+	return out, len(out.Terms) != len(q.Terms)
+}
+
 // String renders the query in canonical form: Parse(q.String()) equals q.
 func (q Query) String() string {
 	parts := make([]string, len(q.Terms))

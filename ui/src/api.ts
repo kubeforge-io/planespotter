@@ -29,7 +29,10 @@ export interface Page {
   query: string;
   total: number;
   rows: Row[];
+  // facets counts what choosing each value would give; unready, how many
+  // of those are not ready.
   facets: Record<string, Record<string, number>>;
+  unready: Record<string, Record<string, number>>;
   nextCursor?: string;
 }
 

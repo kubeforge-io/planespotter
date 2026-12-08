@@ -205,18 +205,30 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := q.Compile()
+		// The kind facet counts as if no kind were chosen.
+		rest, _ := q.Without("kind")
+		mk := rest.Compile()
 		var want []string
-		kinds := map[string]int{}
+		kinds, bad := map[string]int{}, map[string]int{}
 		for _, o := range all {
 			if m.Match(o) {
 				want = append(want, o.UID)
-				kinds[semantics.Category(o)+"/"+o.Kind]++
+			}
+			if mk.Match(o) {
+				k := semantics.Category(o) + "/" + o.Kind
+				kinds[k]++
+				if o.State == semantics.Unhealthy || o.State == semantics.Unknown {
+					bad[k]++
+				}
 			}
 		}
 		var got []string
 		var cur *Cursor
 		for {
 			res := ix.Query(q, cur, 37)
+			if !reflect.DeepEqual(res.Unready["kind"], bad) {
+				t.Fatalf("%q: unready kinds %v, want %v", s, res.Unready["kind"], bad)
+			}
 			if res.Total != len(want) || !reflect.DeepEqual(res.Facets["kind"], kinds) {
 				t.Fatalf("%q: total %d, want %d; kinds %v, want %v", s, res.Total, len(want), res.Facets["kind"], kinds)
 			}

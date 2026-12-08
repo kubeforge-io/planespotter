@@ -82,14 +82,14 @@ export const group = (apiVersion: string) => (apiVersion.includes("/") ? apiVers
 // platform is built up: what teams ask for, what that becomes, and what
 // it all runs on.
 export const CATEGORIES: { id: string; one: string; many: string; hint: string }[] = [
-  { id: "claim", one: "claim", many: "Claims", hint: "What a team asked for, in its namespace" },
-  { id: "composite", one: "composite resource", many: "Composite resources", hint: "An instance of one of your APIs" },
-  { id: "managed", one: "managed resource", many: "Managed resources", hint: "One external resource, reconciled by a provider" },
+  { id: "claim", one: "claim", many: "Claims", hint: "What a team asked for, in its namespace. Each is backed by a composite resource" },
+  { id: "composite", one: "composite resource", many: "Composite resources", hint: "XRs: instances of your APIs, each made of other resources" },
+  { id: "managed", one: "managed resource", many: "Managed resources", hint: "MRs: one external resource each, reconciled by a provider" },
   { id: "providerconfig", one: "provider config", many: "Provider configs", hint: "How a provider reaches its external API" },
   { id: "package", one: "package", many: "Packages", hint: "Providers, functions, configurations and their revisions" },
-  { id: "api", one: "API definition", many: "API definitions", hint: "Definitions, compositions and their revisions" },
-  { id: "crossplane", one: "Crossplane object", many: "Other Crossplane objects", hint: "Usages, environment configs, operations and the rest" },
-  { id: "composed", one: "composed resource", many: "Composed, not Crossplane's", hint: "Kinds a composite composes that are not Crossplane's" },
+  { id: "api", one: "API definition", many: "APIs", hint: "What your platform offers: composite resource definitions, compositions and their revisions" },
+  { id: "crossplane", one: "Crossplane object", many: "Other Crossplane", hint: "Usages, environment configs, operations and the rest of Crossplane's own kinds" },
+  { id: "composed", one: "Kubernetes resource", many: "Kubernetes resources", hint: "Composed by a composite, but not Crossplane's: a ConfigMap, a Deployment" },
 ];
 export const categoryName = (id: string) => CATEGORIES.find((c) => c.id === id)?.one ?? id;
 

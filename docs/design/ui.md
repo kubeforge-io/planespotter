@@ -61,7 +61,14 @@ Every list has the same filter box (`ui/src/Filter.tsx`), and none of them expla
 
 ## Resources are grouped the way Crossplane groups them
 
-A kind alone says little: `Bucket` and `ProviderRevision` are not siblings. The list's sidebar groups by what a thing is in Crossplane (`category:`), with the kinds inside each group: claims, composite resources, managed resources, provider configs, packages, API definitions, other Crossplane objects, and composed kinds that are not Crossplane's. Name is the first column after state, because it is what is being looked for.
+A kind alone says little: `Bucket` and `ProviderRevision` are not siblings. The list's sidebar groups by what a thing is in Crossplane (`category:`), with the kinds inside each group: claims, composite resources, managed resources, provider configs, packages, APIs, other Crossplane objects, and Kubernetes resources a composite composes. Packages and APIs are named as their pages are. Name is the first column after state, because it is what is being looked for.
+
+The sidebar is ordered the way the question is asked: what kind of thing, is it well, whose is it, and then Crossplane's own cuts, folded until wanted: which provider reconciles it, which composition it was made from, which provider config it uses. Four rules hold for every section:
+
+- **It answers "what would I get".** A section's counts leave its own filter out, so with one namespace chosen the others are still there to add or to switch to. Values of one key add up (any of them); sections narrow each other.
+- **It says where to look.** Beside each total, in red, is how many of those are not ready. A value with nothing wrong has one grey number.
+- **Weight follows the hierarchy.** A category is heavier than a kind inside it; names people chose (namespaces, providers) are monospace; states are listed worst first, and only `unhealthy` is coloured.
+- **It shows what it is doing.** A section that is narrowing the list is marked, cannot be folded away, and has its own clear. A chosen value stays visible however far down its list it is.
 
 ## Getting to the problem
 
