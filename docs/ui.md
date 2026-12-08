@@ -79,6 +79,7 @@ The sidebar is ordered the way the question is asked: what kind of thing, is it 
 - A number that says "N not ready" is always a link to exactly those N.
 - A table row leads where its name leads; the pointer and an accent bar on hover say so. The name stays a real link.
 - The list has All / Not ready / Healthy in its summary.
+- A composite that is not ready says why at the top of its page: the reasons its parts give, grouped, with a count each and the one that can be acted on first. Its own conditions rarely say more than "not ready"; the cause is on its parts, often the same one many times over. A part that gives no reason is listed last, as waiting.
 - A composite's page has "Show the first one" next to its not-ready count: it opens the tree on what is wrong with the first failing leaf selected.
 - "Not ready" means unhealthy or not ready yet. What is inactive on purpose (an old package revision, a managed resource definition nobody activated) is its own grey state and is never counted as a problem.
 

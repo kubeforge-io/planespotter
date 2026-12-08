@@ -416,3 +416,14 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .pipeline .snippet pre { flex: 1; max-height: 420px; }
 
 .crumbs .here { color: var(--text); font-weight: 500; }
+
+/* Why a composite is not ready: its parts' reasons, grouped. */
+.causes { list-style: none; margin: 0 0 16px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--bad); border-radius: var(--r); box-shadow: var(--shadow); }
+.causes li { display: grid; grid-template-columns: 56px minmax(0, 1fr) max-content; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.causes li:last-child { border-bottom: 0; }
+.causes .n { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.causes li.error .n { color: var(--bad); }
+.causes li:not(.error) .what { color: var(--dim); }
+.causes .what { overflow-wrap: anywhere; }
+.causes .eg { display: block; margin-top: 2px; font-size: 12px; color: var(--dim); }
+.causes .go { display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }

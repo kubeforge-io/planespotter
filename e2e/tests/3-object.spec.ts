@@ -27,6 +27,33 @@ test.describe("a composite resource", () => {
     await expect(page.locator(".hero h2")).toHaveText("Bucket team-a/billing-data");
   });
 
+  test("says why it is not ready, one line per cause", async ({ page }) => {
+    await page.goto(at("uid-team-a-billing"));
+    const why = page.locator("section").filter({ has: page.locator("h3", { hasText: "Why it is not ready" }) });
+    const causes = why.locator(".causes li");
+    await expect(causes).toHaveCount(2);
+    // Two buckets are denied for the same reason; their request IDs differ.
+    await expect(causes.nth(0)).toContainText("2 ×");
+    await expect(causes.nth(0)).toContainText("not authorized to perform: s3:CreateBucket");
+    await expect(causes.nth(0)).not.toContainText("IJ95552FJSH8ET8D");
+    await expect(causes.nth(0)).toContainText("first: Bucket billing-data");
+    // The role only says it is not ready: it waits on the buckets.
+    await expect(causes.nth(1)).toContainText("1 ×");
+    await expect(causes.nth(1)).toContainText("gives no reason");
+    await causes.nth(0).getByRole("button", { name: "Show" }).click();
+    await expect(page.locator(".canvas .t tr.sel")).toContainText("billing-data");
+    await expect(page.locator(".inspect")).toContainText("AccessDenied");
+    await causes.nth(0).getByRole("link", { name: "Everywhere" }).click();
+    await expect(page.locator(".strip .big")).toHaveText("2");
+  });
+
+  test("a cause it shares with nothing else is still a cause", async ({ page }) => {
+    await page.goto(at("uid-team-b-search"));
+    const causes = page.locator(".causes li");
+    await expect(causes).toHaveCount(1);
+    await expect(causes).toContainText("Quota exceeded");
+  });
+
   test("the graph steps through what is not ready, and zooms", async ({ page }) => {
     await page.goto(at("uid-team-a-billing"));
     const next = page.getByRole("button", { name: /Next not ready/ });
@@ -51,6 +78,7 @@ test.describe("a composite resource", () => {
     await page.goto(at("uid-team-a-orders"));
     await expect(page.locator(".hero .aside .st")).toHaveText("healthy");
     await expect(page.locator(".hero .composed")).toContainText("all 3 ready");
+    await expect(page.getByText("Why it is not ready")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Next not ready/ })).toHaveCount(0);
   });
 });

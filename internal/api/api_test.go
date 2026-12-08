@@ -3,8 +3,10 @@ package api
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -239,5 +241,66 @@ func TestLocalOnlyRefusesOtherHosts(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("Host %q = %d, want %d", host, rec.Code, want)
 		}
+	}
+}
+
+// A composite says "not ready"; why is on its parts. The tree groups what
+// is wrong below it, what can be acted on first.
+func TestTreeSaysWhy(t *testing.T) {
+	ix := index.New()
+	ix.SetKind(index.Kind{ID: "x/xapps", Group: "x", Kind: "XApp"})
+	ix.SetKind(index.Kind{ID: "g/buckets", Group: "g", Kind: "Bucket"})
+	in := semantics.NewInterner()
+	put := func(kind string, o *semantics.Obj) {
+		semantics.Classify(o, kind, o.Role, in) // derives state, message and the name of the failure
+		ix.Put(kind, o)
+	}
+	ref := func(name string) semantics.Ref { return semantics.Ref{APIVersion: "g/v1", Kind: "Bucket", Name: name} }
+	xref := func(name string) semantics.Ref { return semantics.Ref{APIVersion: "x/v1", Kind: "XApp", Name: name} }
+	notReady := semantics.Cond{Type: "Ready", Status: 0, Reason: "Unavailable"}
+	denied := func(id string) []semantics.Cond {
+		return []semantics.Cond{{Type: "Synced", Status: 0, Reason: "ReconcileError", Message: "create failed: AccessDenied, RequestID: " + id}, {Type: "Ready", Status: 0, Reason: "Creating"}}
+	}
+	bucket := func(name string, conds ...semantics.Cond) {
+		put("g/buckets", &semantics.Obj{UID: name, APIVersion: "g/v1", Kind: "Bucket", Name: name, Role: semantics.RoleManaged, Conditions: conds})
+	}
+	put("x/xapps", &semantics.Obj{UID: "root", APIVersion: "x/v1", Kind: "XApp", Name: "root", Role: semantics.RoleComposite, Conditions: []semantics.Cond{notReady},
+		Refs: []semantics.Ref{ref("ok"), ref("waiting"), xref("inner"), ref("gone"), ref("new")}})
+	put("x/xapps", &semantics.Obj{UID: "inner", APIVersion: "x/v1", Kind: "XApp", Name: "inner", Role: semantics.RoleComposite, Conditions: []semantics.Cond{notReady},
+		Refs: []semantics.Ref{ref("denied-1"), ref("denied-2"), ref("quota")}})
+	bucket("ok", semantics.Cond{Type: "Ready", Status: 1})
+	bucket("waiting", notReady)
+	bucket("denied-1", denied("IJ95552FJSH8ET8D")...)
+	bucket("denied-2", denied("QK11872MMZP2AA1C")...)
+	bucket("quota", semantics.Cond{Type: "Synced", Status: 0, Reason: "ReconcileError", Message: "observe failed: quota exceeded"})
+	bucket("new", semantics.Cond{Type: "Synced", Status: 1})
+	// Only once a kind has been read in full is something not in it missing.
+	ix.EndSync("x/xapps")
+	ix.EndSync("g/buckets")
+	s := httptest.NewServer(New(ix, nil, fstest.MapFS{}, Info{}))
+	defer s.Close()
+
+	var tree struct {
+		Nodes  []struct{ Name string }
+		Causes []struct {
+			Kind, Error, Message string
+			Count, First         int
+		}
+	}
+	resp, _ := http.Get(s.URL + "/api/v1/objects/root/tree")
+	json.NewDecoder(resp.Body).Decode(&tree)
+	resp.Body.Close()
+	var got []string
+	for _, c := range tree.Causes {
+		got = append(got, fmt.Sprintf("%s x%d first=%s", c.Kind, c.Count, tree.Nodes[c.First].Name))
+	}
+	// The two denials differ only in their request ID and are one cause.
+	// Neither composite is listed: each only says it is not ready.
+	want := []string{"error x2 first=denied-1", "error x1 first=quota", "missing x1 first=gone", "silent x1 first=waiting", "pending x1 first=new"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("causes = %q\n        want %q", got, want)
+	}
+	if c := tree.Causes[0]; c.Error == "" || strings.Contains(c.Message, "IJ95552FJSH8ET8D") {
+		t.Errorf("the first cause should be named, and say it without identifiers: %+v", c)
 	}
 }
