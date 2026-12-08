@@ -204,12 +204,25 @@ export interface Unreadable {
   error?: string;
 }
 
+// Missing is something resources point at that does not exist.
+export interface Missing {
+  what: string;
+  name: string;
+  detail?: string;
+  query?: string;
+  count: number;
+  unready: number;
+  by: string;
+  uid?: string;
+}
+
 export interface Overview {
   platform: OverviewLine[];
   workload: OverviewLine[];
   errors: ErrorCluster[];
   errorTotal: number;
   unreadable: Unreadable[];
+  missing: Missing[] | null;
 }
 
 const enc = encodeURIComponent;

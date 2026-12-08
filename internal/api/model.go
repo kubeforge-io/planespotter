@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/kubeforge-io/planespotter/internal/index"
 	"github.com/kubeforge-io/planespotter/internal/query"
@@ -187,5 +188,106 @@ func overview(ix *index.Index, w http.ResponseWriter, _ *http.Request) {
 	clusters, total := ix.Errors(5)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"platform": platform, "workload": workload, "errors": clusters, "errorTotal": total, "unreadable": gaps,
+		"missing": missingReferences(ix),
 	})
+}
+
+// missing is something resources point at that does not exist. Each
+// resource says so on its own page; here they are added up, because one
+// missing provider config is why a thousand resources cannot be reconciled.
+type missing struct {
+	// What is the kind of thing: "Provider config", "Composition",
+	// "Composition revision" or "Function".
+	What string `json:"what"`
+	Name string `json:"name"`
+	// Detail says more about what is absent, where there is more to say.
+	Detail string `json:"detail,omitempty"`
+	// Query selects what points at it, and Count is how many that is.
+	Query   string `json:"query,omitempty"`
+	Count   int    `json:"count"`
+	Unready int    `json:"unready"`
+	// By is what refers to it, in words: "managed resources", "composites".
+	By string `json:"by"`
+	// UID is an object that shows the reference, for one that no query selects.
+	UID string `json:"uid,omitempty"`
+}
+
+func missingReferences(ix *index.Index) []missing {
+	out := []missing{}
+	rel := &relator{ix: ix}
+	exists := map[string]bool{}
+	for _, k := range []string{"Composition", "CompositionRevision", "Function"} {
+		for _, o := range rel.core(k) {
+			exists[k+"/"+o.Name] = true
+		}
+	}
+
+	// Provider configs: either no config of that name exists, or the
+	// cluster has no such kind of config at all.
+	managed := terms("role", semantics.RoleManaged)
+	res := ix.Query(managed, nil, 0)
+	for id, n := range res.Facets["providerconfig"] {
+		name := id[strings.LastIndex(id, "/")+1:]
+		m := missing{What: "Provider config", Name: name, Count: n, Unready: res.Unready["providerconfig"][id], By: "managed resources",
+			Query: terms("role", semantics.RoleManaged, "config", id).String()}
+		switch {
+		case strings.HasPrefix(id, "?"):
+			m.Detail = "the cluster has no " + strings.TrimPrefix(id[:strings.Index(id, "/")], "?") + " for these resources' provider"
+		case len(ix.Select(terms("role", semantics.RoleProvider, "config", id), 1)) == 0:
+			m.Detail = id[:strings.Index(id, "/")]
+			if parts := strings.Split(id, "/"); len(parts) == 3 {
+				m.Detail += " in namespace " + parts[1]
+			}
+		default:
+			continue
+		}
+		out = append(out, m)
+	}
+
+	// Compositions and their revisions, as composites and claims name them.
+	for _, ref := range []struct{ key, kind, what string }{
+		{"composition", "Composition", "Composition"}, {"revision", "CompositionRevision", "Composition revision"},
+	} {
+		res := ix.Query(query.Query{}, nil, 0)
+		for name, n := range res.Facets[ref.key] {
+			if !exists[ref.kind+"/"+name] {
+				out = append(out, missing{What: ref.what, Name: name, Count: n, Unready: res.Unready[ref.key][name], By: "composites",
+					Query: terms(ref.key, name).String()})
+			}
+		}
+	}
+
+	// Functions a pipeline calls. Nothing is rendered by a composition
+	// with a step whose function is not installed.
+	calls := map[string]*missing{}
+	for _, comp := range rel.core("Composition") {
+		seen := map[string]bool{}
+		for _, st := range comp.Core.Functions {
+			if st.Function == "" || exists["Function/"+st.Function] || seen[st.Function] {
+				continue
+			}
+			seen[st.Function] = true
+			m := calls[st.Function]
+			if m == nil {
+				m = &missing{What: "Function", Name: st.Function, By: "compositions", UID: comp.UID, Detail: "called by step " + st.Name + " of " + comp.Name}
+				calls[st.Function] = m
+			} else if m.Count == 1 {
+				m.Detail += " and others"
+			}
+			m.Count++
+		}
+	}
+	for _, m := range calls {
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		if out[i].What != out[j].What {
+			return out[i].What < out[j].What
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }

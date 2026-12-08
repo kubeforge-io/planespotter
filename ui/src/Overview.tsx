@@ -29,7 +29,11 @@ export function Overview() {
     else if (a.compositions.length === 0)
       attention.push({ o: a, what: "API without a composition", why: `No composition is for ${a.xrKind}, so its ${a.composites.total} composites have nothing to render them` });
   }
-  const problems = attention.length;
+  // What resources point at that does not exist is a platform problem too:
+  // one missing provider config is why a thousand resources cannot be
+  // reconciled, and each of them only says so on its own page.
+  const missing = data.missing ?? [];
+  const problems = attention.length + missing.length;
   const line = (label: string) => data.workload.find((l) => l.label === label);
   const packages = pk?.packages ?? [];
 
@@ -73,13 +77,24 @@ export function Overview() {
       </div>
 
       {problems > 0 && (
-        <Section title="Platform health" hint="Packages and definitions that are not working. Select one to see why">
+        <Section title="Platform health" hint="Packages and definitions that are not working, and what resources point at that does not exist. Select one to see more">
           <ul className="attention">
             {attention.map((a) => (
               <li key={a.o.uid} {...rowGo(`/o/${a.o.uid}`)}>
                 <span className="what">{a.what}</span>
                 <ObjectLink o={a.o} kind={false} />
                 <span className="why">{a.why}</span>
+              </li>
+            ))}
+            {missing.map((m) => (
+              <li key={`${m.what}/${m.name}/${m.detail ?? ""}`} {...rowGo(m.query ? listPath(m.query) : `/o/${m.uid}`)}>
+                <span className="what">{m.what} does not exist</span>
+                <span className="mono">{m.name}</span>
+                <span className="why">
+                  {m.count.toLocaleString()} {m.count === 1 ? `${m.by.slice(0, -1)} points` : `${m.by} point`} at it
+                  {m.unready > 0 && `, ${m.unready.toLocaleString()} of them not ready`}
+                  {m.detail && `. ${m.detail[0].toUpperCase()}${m.detail.slice(1)}`}
+                </span>
               </li>
             ))}
           </ul>

@@ -5,13 +5,31 @@ test.describe("overview", () => {
     await page.goto("/");
     // provider-gcp is not healthy, and XCache has no composition. The kind
     // that may not be read is not a platform problem.
-    await expect(page.locator(".hero h2")).toHaveText("2 platform problems");
+    await expect(page.locator(".hero h2")).toHaveText("5 platform problems");
     const health = page.locator(".attention li");
-    await expect(health).toHaveCount(2);
+    await expect(health).toHaveCount(5);
     await expect(health.nth(0)).toContainText("Provider not healthy");
     await expect(health.nth(0)).toContainText("provider-gcp");
     await expect(health.nth(1)).toContainText("API without a composition");
     await expectNoOverflow(page);
+  });
+
+  test("what resources point at and does not exist is a platform problem", async ({ page }) => {
+    await page.goto("/");
+    const gone = (what: string) => page.locator(".attention li").filter({ hasText: `${what} does not exist` });
+    // provider-gcp has no kind of config, so its one bucket points at nothing.
+    await expect(gone("Provider config")).toContainText("default");
+    await expect(gone("Provider config")).toContainText("1 managed resource points at it, 1 of them not ready");
+    await expect(gone("Composition revision")).toContainText("xdatabase-aws-rev0");
+    await expect(gone("Function")).toContainText("function-auto-redy");
+    await expect(gone("Function")).toContainText("Called by step ready of xdatabase-gcp");
+    // Each leads to what points at it.
+    await gone("Provider config").click();
+    await expect(total(page)).toHaveText("1");
+    expect(q(page)).toContain("config:?ClusterProviderConfig/default");
+    await page.goBack();
+    await gone("Function").click();
+    await expect(page.locator(".hero h2")).toHaveText("Composition xdatabase-gcp");
   });
 
   test("counts what there is", async ({ page }) => {
@@ -35,7 +53,7 @@ test.describe("overview", () => {
 
   test("a problem leads to its object", async ({ page }) => {
     await page.goto("/");
-    await page.locator(".attention li").first().click();
+    await page.locator(".attention li").filter({ hasText: "Provider not healthy" }).click();
     await expect(page.locator(".hero h2")).toContainText("provider-gcp");
   });
 
