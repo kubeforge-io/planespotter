@@ -400,10 +400,16 @@ function Categories({ page, whole, q, toggle, active, clear, showBad }: { page: 
   const counts = page.facets.category ?? {}, kindCounts = page.facets.kind ?? {};
   const bad = showBad ? page.unready?.category ?? {} : {}, badKind = showBad ? page.unready?.kind ?? {} : {};
   const kinds = new Map<string, string[]>();
+  // A kind arrives as "category/Kind.group": the group is part of what it
+  // is, since two providers can each have a Bucket.
   for (const k of byTotal({ ...kindCounts, ...whole.facets.kind })) {
-    const [cat, kind] = k.split("/");
-    kinds.set(cat, [...(kinds.get(cat) ?? []), kind]);
+    const slash = k.indexOf("/");
+    const cat = k.slice(0, slash);
+    kinds.set(cat, [...(kinds.get(cat) ?? []), k.slice(slash + 1)]);
   }
+  const bare = (kind: string) => kind.split(".")[0];
+  // Chosen by its full name, or by its bare name typed into the filter.
+  const chosen = (kind: string) => has(q, "kind", kind) || has(q, "kind", bare(kind));
   const present = CATEGORIES.filter((c) => whole.facets.category?.[c.id] || counts[c.id]);
   if (present.length === 0) return null;
   return (
@@ -414,8 +420,11 @@ function Categories({ page, whole, q, toggle, active, clear, showBad }: { page: 
           const mine = kinds.get(c.id) ?? [];
           // Until its arrow is used, a category is open when something in
           // it is chosen. Choosing never closes what the reader opened.
-          const open = opened[c.id] ?? (on || mine.some((k) => has(q, "kind", k)));
-          const visible = all.has(c.id) ? mine : [...mine.slice(0, FACET_ROWS), ...mine.slice(FACET_ROWS).filter((k) => has(q, "kind", k))];
+          const open = opened[c.id] ?? (on || mine.some(chosen));
+          const visible = all.has(c.id) ? mine : [...mine.slice(0, FACET_ROWS), ...mine.slice(FACET_ROWS).filter(chosen)];
+          // The group is shown where the name alone would not tell two kinds apart.
+          const names = new Map<string, number>();
+          for (const k of mine) names.set(bare(k), (names.get(bare(k)) ?? 0) + 1);
           const n = counts[c.id] ?? 0;
           return (
             <li key={c.id}>
@@ -434,8 +443,11 @@ function Categories({ page, whole, q, toggle, active, clear, showBad }: { page: 
                     const kn = kindCounts[`${c.id}/${k}`] ?? 0;
                     return (
                       <li key={k}>
-                        <button className={`${has(q, "kind", k) ? "on" : ""} ${kn ? "" : "zero"}`} onClick={() => toggle("kind", k)} title={k} aria-pressed={has(q, "kind", k)}>
-                          <span>{k}</span>
+                        <button className={`${chosen(k) ? "on" : ""} ${kn ? "" : "zero"}`} onClick={() => toggle("kind", k)} title={k} aria-pressed={chosen(k)}>
+                          <span>
+                            {bare(k)}
+                            {(names.get(bare(k)) ?? 0) > 1 && <span className="grp">{k.slice(bare(k).length + 1)}</span>}
+                          </span>
                           <Count n={kn} bad={badKind[`${c.id}/${k}`]} />
                         </button>
                       </li>

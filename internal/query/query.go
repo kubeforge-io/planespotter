@@ -27,6 +27,11 @@ type Query struct {
 }
 
 // Keys are the filter keys the grammar accepts.
+// KindInGroup is the key a kind: term takes when its value names the group
+// too, as in kind:Bucket.s3.aws.upbound.io, the way kubectl spells it. A
+// kind's own name has no dot, so the two spellings cannot be confused.
+const KindInGroup = "kind.group"
+
 var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "config", "provider", "label", "text"}
 
 // Aliases are other spellings of a key. A column is headed Namespace, so
@@ -102,6 +107,9 @@ func Parse(s string) (Query, error) {
 				return q, fmt.Errorf("unknown filter %q; known filters are %s", key, strings.Join(Keys, ", "))
 			}
 			t.Key, t.Value = k, value
+			if k == "kind" && strings.Contains(value, ".") {
+				t.Key = KindInGroup
+			}
 		}
 		switch t.Key {
 		case "state":
@@ -144,8 +152,11 @@ func (q Query) String() string {
 	parts := make([]string, len(q.Terms))
 	for i, t := range q.Terms {
 		p := t.Key + ":" + t.Value
-		if t.Key == "text" {
+		switch t.Key {
+		case "text":
 			p = t.Value
+		case KindInGroup:
+			p = "kind:" + t.Value
 		}
 		if t.Not {
 			p = "-" + p
@@ -223,6 +234,8 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 	switch key {
 	case "kind":
 		return strings.ToLower(o.Kind), true
+	case KindInGroup:
+		return strings.ToLower(KindWithGroup(o)), true
 	case "group":
 		g, _, found := strings.Cut(o.APIVersion, "/")
 		if !found {
@@ -259,10 +272,21 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 
 // IndexedValue puts a filter value in the form Indexed returns.
 func IndexedValue(key, value string) string {
-	if key == "kind" {
+	if key == "kind" || key == KindInGroup {
 		return strings.ToLower(value)
 	}
 	return value
+}
+
+// KindWithGroup names an object's kind the way kubectl does when a kind's
+// name alone is not enough: Bucket.s3.aws.upbound.io. A kind of the core
+// group is its name alone.
+func KindWithGroup(o *semantics.Obj) string {
+	g, _, found := strings.Cut(o.APIVersion, "/")
+	if !found || g == "" {
+		return o.Kind
+	}
+	return o.Kind + "." + g
 }
 
 // MatchTerm reports whether an object has the value for the key.
