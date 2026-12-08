@@ -198,7 +198,8 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 
 	queries := []string{"", "state:unhealthy", "kind:bucket kind:Queue ns:team-a", "-role:managed ready:false", "group:a.io -state:healthy",
 		"res-01", "label:team=a -label:team=b state:unknown", "-res-1 kind:XApp", "error:e1", "-error:e1 state:unhealthy", "ns:nope", "group:b.io name:res-2 -ready:unknown",
-		"namespace:team-a category:managed", "-category:composite state:unhealthy state:unknown"}
+		"namespace:team-a category:managed", "-category:composite state:unhealthy state:unknown",
+		"kind:Bucket.a.io", "kind:bucket.A.io kind:Queue ns:team-b", "-kind:XApp.b.io state:healthy", "kind:Bucket.nope.io"}
 	for _, s := range queries {
 		q, err := query.Parse(s)
 		if err != nil {
@@ -206,7 +207,7 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 		}
 		m := q.Compile()
 		// The kind facet counts as if no kind or category were chosen.
-		rest, _ := q.Without("kind", "category")
+		rest, _ := q.Without("kind", "category", query.KindInGroup)
 		mk := rest.Compile()
 		var want []string
 		kinds, bad := map[string]int{}, map[string]int{}
@@ -215,7 +216,7 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 				want = append(want, o.UID)
 			}
 			if mk.Match(o) {
-				k := semantics.Category(o) + "/" + o.Kind
+				k := semantics.Category(o) + "/" + query.KindWithGroup(o)
 				kinds[k]++
 				if o.State == semantics.Unhealthy || o.State == semantics.Unknown {
 					bad[k]++
@@ -339,8 +340,9 @@ func TestFacetsKeepTheirOptions(t *testing.T) {
 	}
 	for _, tc := range []struct{ q, facet, want string }{
 		{"kind:XApp", "category", "map[composite:2 managed:2]"},
-		{"kind:XApp", "kind", "map[composite/XApp:2 managed/Bucket:2]"},
-		{"category:managed", "kind", "map[composite/XApp:2 managed/Bucket:2]"},
+		{"kind:XApp", "kind", "map[composite/XApp.a.io:2 managed/Bucket.a.io:2]"},
+		{"kind:XApp.a.io", "category", "map[composite:2 managed:2]"},
+		{"category:managed", "kind", "map[composite/XApp.a.io:2 managed/Bucket.a.io:2]"},
 		{"category:managed", "category", "map[composite:2 managed:2]"},
 		{"ns:team-a", "namespace", "map[team-a:2 team-b:2]"},
 		{"state:unhealthy", "state", "map[healthy:2 unhealthy:1 unknown:1]"},
@@ -355,5 +357,36 @@ func TestFacetsKeepTheirOptions(t *testing.T) {
 	}
 	if got := fmt.Sprint(facets("kind:XApp").Unready["category"]); got != "map[composite:1 managed:1]" {
 		t.Errorf("unready by category = %s", got)
+	}
+}
+
+// Two providers can each have a Bucket. They are different kinds, counted
+// apart, and a filter can name one of them.
+func TestKindsOfTheSameNameInDifferentGroups(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	for i, av := range []string{"s3.aws.example.org/v1", "s3.aws.example.org/v1", "storage.gcp.example.org/v1", "v1"} {
+		ix.Put("k", &semantics.Obj{UID: fmt.Sprint(i), APIVersion: av, Kind: "Bucket", Name: fmt.Sprint("b", i), Role: "managed", State: semantics.Healthy})
+	}
+	total := func(s string) int {
+		q, err := query.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.String() != s {
+			t.Errorf("%q is written back as %q", s, q.String())
+		}
+		return ix.Query(q, nil, 0).Total
+	}
+	for s, want := range map[string]int{"kind:Bucket": 4, "kind:Bucket.s3.aws.example.org": 2, "kind:Bucket.storage.gcp.example.org": 1,
+		"kind:Bucket.s3.aws.example.org kind:Bucket.storage.gcp.example.org": 3, "-kind:Bucket.s3.aws.example.org": 2} {
+		if got := total(s); got != want {
+			t.Errorf("%s selects %d, want %d", s, got, want)
+		}
+	}
+	q, _ := query.Parse("")
+	want := "map[managed/Bucket:1 managed/Bucket.s3.aws.example.org:2 managed/Bucket.storage.gcp.example.org:1]"
+	if got := fmt.Sprint(ix.Query(q, nil, 0).Facets["kind"]); got != want {
+		t.Errorf("kind facet = %s, want %s", got, want)
 	}
 }
