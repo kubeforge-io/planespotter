@@ -48,7 +48,47 @@ There is no cluster-wide node graph. The graph of one composite and what it comp
 
 ## Column widths
 
-`Table` takes `cols`: a number is pixels, a string is any CSS width, and `0` takes what remains. Fixed pixel widths go to columns whose content has a known size (state, True/False, ages, counts). One column per table is `0`, and it is the one whose content varies most. Adding a column means deciding its width; there is no default.
+`Table` takes `cols`: a number is pixels, and a string such as `"2fr"` is a share of what the pixel columns leave. Pixel widths go to columns whose content has a known size (state, True/False, ages, counts); shares go to names, kinds and messages. Adding a column means deciding its width; there is no default. See [Width](#width).
+
+## Filters
+
+Every list has the same filter box (`ui/src/Filter.tsx`), and none of them explains itself in a placeholder: what can be filtered on is offered while typing.
+
+- A word suggests the keys that start with it, with what each means. `nam` offers `name:` and `namespace:`. Where a key has a short spelling (`ns:`), the suggestion says so and both work.
+- A key and a colon suggest its values among what the rest of the filter selects, with how many resources have each. The server answers from the same bitsets the list uses (`/api/v1/suggest`); the small lists (APIs, packages, errors) count their own rows.
+- Tab takes a suggestion, Enter applies, and taking a value applies at once. A leading `-` excludes. A bare word looks in names.
+- Keys are named after the column they filter.
+
+## Resources are grouped the way Crossplane groups them
+
+A kind alone says little: `Bucket` and `ProviderRevision` are not siblings. The list's sidebar groups by what a thing is in Crossplane (`category:`), with the kinds inside each group: claims, composite resources, managed resources, provider configs, packages, APIs, other Crossplane objects, and Kubernetes resources a composite composes. Packages and APIs are named as their pages are. Name is the first column after state, because it is what is being looked for.
+
+The sidebar is ordered the way the question is asked: what kind of thing, is it well, whose is it, and then Crossplane's own cuts, folded until wanted: which provider reconciles it, which composition it was made from, which provider config it uses. Four rules hold for every section:
+
+- **It answers "what would I get".** A section's counts leave its own filter out, so with one namespace chosen the others are still there to add or to switch to. Values of one key add up (any of them); sections narrow each other.
+- **It says where to look.** Beside each total, in red, is how many of those are not ready. A value with nothing wrong has one grey number.
+- **Weight follows the hierarchy.** A category is heavier than a kind inside it; names people chose (namespaces, providers) are monospace; states are listed worst first, and only `unhealthy` is coloured.
+- **It shows what it is doing.** A section that is narrowing the list is marked, cannot be folded away, and has its own clear. A chosen value stays visible however far down its list it is.
+
+## Getting to the problem
+
+- A number that says "N not ready" is always a link to exactly those N.
+- A table row leads where its name leads; the pointer and an accent bar on hover say so. The name stays a real link.
+- The list has All / Not ready / Healthy in its summary.
+- A composite's page has "Show the first one" next to its not-ready count: it opens the tree on what is wrong with the first failing leaf selected.
+- "Not ready" means unhealthy or not ready yet. What is inactive on purpose (an old package revision, a managed resource definition nobody activated) is its own grey state and is never counted as a problem.
+
+## Keeping the reader's place
+
+Opening a resource from the list and going back returns to the same rows at the same scroll position, however many pages had been loaded. Following a link to the list starts it afresh. A detail drawer over the list was considered for the same purpose and rejected: an object's page, with its graph, does not fit in one.
+
+## Pipelines
+
+A composition, a composition revision and an operation open on a Pipeline tab: the steps in the order they run, the function each calls with its health, and each step's input on request. A step whose function is missing or not healthy is marked, because that is what stops everything the pipeline renders, and the YAML does not say it. Inputs are read from the API server when the tab opens; they are not kept in memory.
+
+## Width
+
+Pages use the window's width. A table's columns are either a width in pixels, for values of known size such as a state or a condition, or a share of what those leave (`"2fr"`). So no column is squeezed beside an empty one, and a table scrolls sideways only below about 1200 pixels.
 
 ## The graph
 

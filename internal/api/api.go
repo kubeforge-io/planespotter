@@ -41,9 +41,11 @@ func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"kinds": ix.Kinds()})
 	})
 	mux.HandleFunc("/api/v1/objects", func(w http.ResponseWriter, r *http.Request) { objects(ix, w, r) })
+	mux.HandleFunc("/api/v1/suggest", func(w http.ResponseWriter, r *http.Request) { suggest(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/yaml", func(w http.ResponseWriter, r *http.Request) { rawYAML(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/pipeline", func(w http.ResponseWriter, r *http.Request) { pipeline(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/events", func(w http.ResponseWriter, r *http.Request) { events(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) { overview(ix, w, r) })
 	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) { packages(ix, w, r) })
@@ -87,6 +89,7 @@ func headers(next http.Handler) http.Handler {
 type row struct {
 	UID        string `json:"uid"`
 	Role       string `json:"role"`
+	Category   string `json:"category"`
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 	Namespace  string `json:"namespace,omitempty"`
@@ -146,8 +149,10 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		Total  int                       `json:"total"`
 		Rows   []row                     `json:"rows"`
 		Facets map[string]map[string]int `json:"facets"`
-		Next   string                    `json:"nextCursor,omitempty"`
-	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets}
+		// Unready counts, per facet value, those that are not ready.
+		Unready map[string]map[string]int `json:"unready"`
+		Next    string                    `json:"nextCursor,omitempty"`
+	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets, Unready: res.Unready}
 	for _, o := range res.Rows {
 		out.Rows = append(out.Rows, toRow(o))
 	}
@@ -156,6 +161,29 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		out.Next = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// suggest answers what a filter offers while it is typed: without a key,
+// the keys there are; with one, its values among what the rest of the
+// filter, q, selects.
+func suggest(ix *index.Index, w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query()
+	if !p.Has("key") {
+		writeJSON(w, http.StatusOK, map[string]any{"keys": query.Docs})
+		return
+	}
+	key, ok := query.Canonical(p.Get("key"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown filter "+strconv.Quote(p.Get("key")))
+		return
+	}
+	// The rest of the filter narrows the values; if it does not parse yet,
+	// because it is still being typed, the values are those of everything.
+	q, err := query.Parse(p.Get("q"))
+	if err != nil {
+		q = query.Query{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"values": ix.Values(q, key, p.Get("v"), 12)})
 }
 
 // spa serves the built UI, and index.html for any path that is not a file so

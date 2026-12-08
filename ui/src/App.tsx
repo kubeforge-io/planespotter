@@ -57,10 +57,9 @@ export function App() {
       <header>
         <h1>
           <Link to="/">
-            <svg className="logo" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <circle cx="10" cy="10" r="7.5" />
-              <path d="M10 1v4M10 15v4M1 10h4M15 10h4" />
-              <circle className="pip" cx="10" cy="10" r="2" />
+            <svg className="logo" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M21.5 2.5 2.5 10.2l7.2 2.9z" />
+              <path className="wing" d="M21.5 2.5 9.7 13.1l1 7.4 3-5.1 4.6 2.6z" />
             </svg>
             Planespotter
           </Link>
@@ -83,7 +82,7 @@ function StatusBadge({ status }: { status: Status | null }) {
   if (!status) return <span className="sync"><i className="dot" />connecting</span>;
   const k = status.kinds;
   const done = (k.synced ?? 0) + (k.forbidden ?? 0) + (k.failed ?? 0);
-  const problems = [k.forbidden ? `${k.forbidden} kinds forbidden` : "", k.failed ? `${k.failed} kinds failing` : ""].filter(Boolean);
+  const gaps = (k.forbidden ?? 0) + (k.failed ?? 0);
   const ready = status.state === "ready";
   return (
     <span className="sync" title={ready ? "Every kind is synced and followed live" : "Still reading the cluster; counts are incomplete"}>
@@ -91,7 +90,7 @@ function StatusBadge({ status }: { status: Status | null }) {
       {ready
         ? `live · ${status.objects.toLocaleString()} resources · ${status.kindTotal} kinds`
         : `${status.state} · ${done}/${status.kindTotal} kinds · ${status.objects.toLocaleString()} resources`}
-      {problems.length > 0 && <em> · {problems.join(", ")}</em>}
+      {gaps > 0 && <Link to="/#not-shown" title="Kinds Planespotter may not read; see the end of the overview"> · {gaps} not shown</Link>}
     </span>
   );
 }

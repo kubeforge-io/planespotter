@@ -20,11 +20,11 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 | Page | What it shows |
 | --- | --- |
 | Overview | How much of the cluster is ready, platform problems first, health by provider, API and namespace, the most common errors |
-| Resources | Every Crossplane resource with its health. Filter with `kind:`, `group:`, `ns:`, `name:`, `state:`, `role:`, `provider:`, `providerconfig:`, `composition:`, `error:`, `label:` or plain text |
+| Resources | Every Crossplane resource with its health. Grouped the way Crossplane groups them: claims, composites, managed resources, provider configs, packages, API definitions. The filter suggests what it can filter on as you type, and the values each key has |
 | APIs | Every CompositeResourceDefinition, the compositions behind it, and how many composites and claims use it |
 | Packages | Providers, functions and configurations, with the kinds and resources each provider answers for |
 | Errors | Failing resources grouped by what they report |
-| Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose |
+| Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose; compositions and operations add their function pipeline, step by step |
 
 It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
 
@@ -139,6 +139,7 @@ The first sync takes about 20 seconds per 50,000 resources; the pod is not ready
 
 | Promise | How it is kept |
 | --- | --- |
+| Skips what is not a resource | The input schemas functions install as CRDs are never objects, so they are not watched |
 | Reads only | The chart grants `get`, `list` and `watch` and fixes the verbs in the template. The one client that reaches the API server can only send GET. The UI's own API answers anything but GET with 405. CI checks all three |
 | Never reads Secrets | Secrets are refused in code whatever RBAC allows, the chart rejects a rule that names them, and `crossplane-view` grants nothing on them |
 | No write with one replica | A single replica writes nothing at all |

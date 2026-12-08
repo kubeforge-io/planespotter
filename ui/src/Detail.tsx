@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
-import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, roleName, Section, State, Table } from "./parts";
-import { Events, Yaml } from "./Raw";
+import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, categoryName, Section, State, Table } from "./parts";
+import { Events, Pipeline, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
 import { Viewport } from "./Viewport";
 
-type Tab = "composition" | "yaml" | "events";
+type Tab = "composition" | "pipeline" | "yaml" | "events";
+
+// The kinds that run a function pipeline.
+const PIPELINED = ["Composition", "CompositionRevision", "Operation", "CronOperation", "WatchOperation"];
 
 // The open tab lives in the address, so a link to an object's YAML is a
 // link to its YAML.
@@ -68,9 +71,24 @@ export function Detail({ uid }: { uid: string }) {
       return n;
     });
   const sel = nodes[selected] ?? root;
+  // The shortest way from "something below is not ready" to which: open
+  // the composed resources on what is wrong, with the first failing leaf
+  // selected, and bring it on screen.
+  const showFirst = () => {
+    const leaf = nodes.findIndex((n, i) => i > 0 && bad(n) && n.unready === 0);
+    setTab("composition");
+    setView("table");
+    setOnlyUnready(true);
+    setSelected(leaf > 0 ? leaf : nodes.findIndex((n, i) => i > 0 && bad(n)));
+    requestAnimationFrame(() => document.querySelector(".split")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   // A composite opens on what it composes; anything else on its YAML.
   const hasTree = nodes.length > 1;
-  const shown = tab === "composition" && !hasTree ? "yaml" : tab || (hasTree ? "composition" : "yaml");
+  const hasPipeline = obj.category !== "composite" && obj.category !== "claim" && PIPELINED.includes(obj.kind) && obj.apiVersion.includes("crossplane.io/");
+  // A composite opens on what it composes, a composition on its pipeline,
+  // anything else on its YAML.
+  const first = hasTree ? "composition" : hasPipeline ? "pipeline" : "yaml";
+  const shown = (tab === "composition" && !hasTree) || (tab === "pipeline" && !hasPipeline) ? first : tab || first;
   const fullName = `${obj.namespace ? `${obj.namespace}/` : ""}${obj.name}`;
   const stale = !!obj.observedGeneration && obj.observedGeneration < obj.generation;
 
@@ -88,7 +106,7 @@ export function Detail({ uid }: { uid: string }) {
         <span>{obj.kind}</span>
       </nav>
       <Hero
-        tone={obj.state === "healthy" ? "ok" : obj.state === "unhealthy" ? "bad" : "warn"}
+        tone={obj.state === "healthy" || obj.state === "inactive" ? "ok" : obj.state === "unhealthy" ? "bad" : "warn"}
         title={
           <>
             {obj.kind} <span className="mono">{fullName}</span>
@@ -102,7 +120,7 @@ export function Detail({ uid }: { uid: string }) {
         }
         sub={
           <div className="facts">
-            <Fact k="Role"><Enum v={roleName(obj.role)} /></Fact>
+            <Fact k="In Crossplane"><Enum v={categoryName(obj.category)} /></Fact>
             <Fact k="API group"><span className="mono">{group(obj.apiVersion)}</span></Fact>
             <Fact k="Version"><Enum v={obj.apiVersion.split("/").pop()!} /></Fact>
             <Fact k="Scope">{obj.namespace ? <span className="mono">{obj.namespace}</span> : <Enum v="cluster" />}</Fact>
@@ -118,6 +136,7 @@ export function Detail({ uid }: { uid: string }) {
             <span className="dim">
               {root.unready > 0 ? <><b className="bad">{root.unready.toLocaleString()} not ready</b> of {root.descendants.toLocaleString()}</> : `all ${root.descendants.toLocaleString()} ready`}
             </span>
+            {root.unready > 0 && <button className="small" onClick={showFirst}>Show the first one</button>}
           </div>
         )}
       </Hero>
@@ -156,9 +175,11 @@ export function Detail({ uid }: { uid: string }) {
             </span>
           </button>
         )}
+        {hasPipeline && <button className={shown === "pipeline" ? "on" : ""} onClick={() => setTab("pipeline")}>Pipeline</button>}
         <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}>YAML</button>
         <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
       </div>
+      {shown === "pipeline" && <Pipeline uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "yaml" && <Yaml uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "events" && <Events uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "composition" && (
@@ -229,7 +250,7 @@ export function Detail({ uid }: { uid: string }) {
 function Conditions({ list }: { list: Condition[] }) {
   if (list.length === 0) return <p className="dim">This kind reports no conditions.</p>;
   return (
-    <Table cols={["28%", 92, 0, 70]}>
+    <Table cols={["1.4fr", 92, "3fr", 70]}>
       <thead>
         <tr>
           <th>Type</th>
@@ -265,7 +286,7 @@ interface ViewProps {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-const bad = (n?: TreeNode) => !!n && n.state !== "healthy" && n.state !== "untracked";
+const bad = (n?: TreeNode) => !!n && n.state !== "healthy" && n.state !== "untracked" && n.state !== "inactive";
 
 function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { lay: ReturnType<typeof layout> }) {
   const at = new Map<number, Placed>();
@@ -340,7 +361,7 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
 
 function TreeTable({ placed, selected, onSelect, onToggle, onShowAll }: ViewProps & { placed: Placed[] }) {
   return (
-    <Table className="click" min={760} cols={["42%", 116, 86, 78, 0]}>
+    <Table className="click" cols={["3fr", 116, 86, 78, "2fr"]}>
       <thead>
         <tr>
           <th>Resource</th>

@@ -13,14 +13,17 @@ import (
 type State uint8
 
 const (
-	Unknown   State = iota // no condition this package can judge
-	Healthy                // every gating condition is True
+	Unknown   State = iota // not ready yet, and nothing says why
+	Healthy                // nothing that decides its health is False
 	Unhealthy              // at least one gating condition is False
 	Deleting               // has a deletion timestamp
+	// Inactive is switched off on purpose: a package revision that is not
+	// the current one, a managed resource definition nobody activated.
+	Inactive
 )
 
 func (s State) String() string {
-	return [...]string{"unknown", "healthy", "unhealthy", "deleting"}[s]
+	return [...]string{"unknown", "healthy", "unhealthy", "deleting", "inactive"}[s]
 }
 
 // Role says what a kind plays in the Crossplane model.

@@ -149,3 +149,57 @@ func TestUserFieldsThatLookLikeOurs(t *testing.T) {
 		t.Errorf("composite = %+v", o)
 	}
 }
+
+// The conditions below are what Crossplane writes, taken from its
+// apis/*/conditions.go and the reconcilers that set them.
+func TestHealthFollowsCrossplane(t *testing.T) {
+	cond := func(typ, status, reason string) string {
+		return `{"type":"` + typ + `","status":"` + status + `","reason":"` + reason + `","message":"m"}`
+	}
+	obj := func(apiVersion, kind, spec string, conds ...string) string {
+		return `{"apiVersion":"` + apiVersion + `","kind":"` + kind + `","metadata":{"name":"n","uid":"u"},"spec":{` + spec + `},"status":{"conditions":[` + strings.Join(conds, ",") + `]}}`
+	}
+	const pkg, ext, ops = "pkg.crossplane.io/v1", "apiextensions.crossplane.io/v1alpha1", "ops.crossplane.io/v1alpha1"
+	for _, tc := range []struct {
+		name, role, json string
+		want             State
+	}{
+		{"active provider revision", RoleCore, obj(pkg, "ProviderRevision", `"desiredState":"Active"`,
+			cond("RevisionHealthy", "True", "HealthyPackageRevision"), cond("RuntimeHealthy", "True", "HealthyPackageRevision"), cond("RuntimeActive", "True", "ActiveRuntime")), Healthy},
+		{"revision awaiting activation", RoleCore, obj(pkg, "ProviderRevision", `"desiredState":"Active"`,
+			cond("RevisionHealthy", "True", "HealthyPackageRevision"), cond("RuntimeHealthy", "True", "HealthyPackageRevision"), cond("RuntimeActive", "False", "AwaitingActivation")), Healthy},
+		{"revision whose runtime is down", RoleCore, obj(pkg, "ProviderRevision", `"desiredState":"Active"`,
+			cond("RevisionHealthy", "True", "HealthyPackageRevision"), cond("RuntimeHealthy", "False", "UnhealthyPackageRevision")), Unhealthy},
+		{"old revision", RoleCore, obj(pkg, "FunctionRevision", `"desiredState":"Inactive"`,
+			cond("RevisionHealthy", "True", "HealthyPackageRevision"), cond("RuntimeHealthy", "True", "HealthyPackageRevision")), Inactive},
+		{"old revision that failed to stop", RoleCore, obj(pkg, "FunctionRevision", `"desiredState":"Inactive"`,
+			cond("RuntimeHealthy", "False", "UnhealthyPackageRevision")), Unhealthy},
+		{"revision of Crossplane before 1.17", RoleCore, obj(pkg, "ProviderRevision", `"desiredState":"Active"`, cond("Healthy", "True", "HealthyPackageRevision")), Healthy},
+		{"configuration revision", RoleCore, obj(pkg, "ConfigurationRevision", `"desiredState":"Active"`, cond("RevisionHealthy", "True", "HealthyPackageRevision")), Healthy},
+		{"lock", RoleCore, obj("pkg.crossplane.io/v1beta1", "Lock", ``, cond("Resolved", "True", "DependencyResolutionSucceeded")), Healthy},
+		{"lock that cannot resolve", RoleCore, obj("pkg.crossplane.io/v1beta1", "Lock", ``, cond("Resolved", "False", "DependencyResolutionFailed")), Unhealthy},
+		{"lock without status", RoleCore, obj("pkg.crossplane.io/v1beta1", "Lock", ``), Healthy},
+		{"runtime config", RoleCore, obj("pkg.crossplane.io/v1beta1", "DeploymentRuntimeConfig", ``), Healthy},
+		{"provider installing", RoleCore, obj(pkg, "Provider", ``, cond("Installed", "True", "ActivePackageRevision"), cond("Healthy", "Unknown", "UnknownPackageRevisionHealth")), Healthy},
+		{"inactive managed resource definition", RoleCore, obj(ext, "ManagedResourceDefinition", ``, cond("Established", "False", "InactiveManagedResource")), Inactive},
+		{"blocked managed resource definition", RoleCore, obj(ext, "ManagedResourceDefinition", ``, cond("Established", "False", "PendingManagedResource")), Unhealthy},
+		{"definition that offers no claim", RoleCore, obj("apiextensions.crossplane.io/v1", "CompositeResourceDefinition", ``,
+			cond("Established", "True", "WatchingCompositeResource"), cond("Offered", "False", "TerminatingCompositeResourceClaim")), Healthy},
+		{"composition revision with a bad pipeline", RoleCore, obj("apiextensions.crossplane.io/v1", "CompositionRevision", ``, cond("ValidPipeline", "False", "MissingCapabilities")), Unhealthy},
+		{"operation running", RoleCore, obj(ops, "Operation", ``, cond("Succeeded", "Unknown", "PipelineRunning")), Healthy},
+		{"operation failed", RoleCore, obj(ops, "Operation", ``, cond("Succeeded", "False", "PipelineError")), Unhealthy},
+		{"paused schedule", RoleCore, obj(ops, "CronOperation", ``, cond("Scheduling", "False", "SchedulePaused")), Healthy},
+		{"invalid schedule", RoleCore, obj(ops, "CronOperation", ``, cond("Scheduling", "False", "ScheduleInvalid")), Unhealthy},
+		{"managed resource", RoleManaged, obj("s3.aws.m.upbound.io/v1beta1", "Bucket", ``, cond("Synced", "True", "ReconcileSuccess"), cond("Ready", "True", "Available")), Healthy},
+		{"managed resource being created", RoleManaged, obj("s3.aws.m.upbound.io/v1beta1", "Bucket", ``, cond("Synced", "True", "ReconcileSuccess")), Unknown},
+		{"managed resource not ready", RoleManaged, obj("s3.aws.m.upbound.io/v1beta1", "Bucket", ``, cond("Synced", "True", "ReconcileSuccess"), cond("Ready", "False", "Creating")), Unhealthy},
+		{"paused managed resource that was ready", RoleManaged, obj("s3.aws.m.upbound.io/v1beta1", "Bucket", ``, cond("Synced", "False", "ReconcilePaused"), cond("Ready", "True", "Available")), Healthy},
+		{"composite whose watch circuit is open", RoleComposite, obj("example.org/v1", "XApp", ``,
+			cond("Synced", "True", "ReconcileSuccess"), cond("Ready", "True", "Available"), cond("Responsive", "False", "WatchCircuitOpen")), Healthy},
+		{"provider config", RoleProvider, obj("aws.m.upbound.io/v1beta1", "ProviderConfig", ``), Healthy},
+	} {
+		if got := projectAs(t, tc.role, tc.json).State; got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

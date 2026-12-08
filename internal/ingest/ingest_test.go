@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kubeforge-io/planespotter/internal/semantics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -166,5 +167,38 @@ func TestIngest(t *testing.T) {
 				t.Fatalf("methods sent = %v, want only GET", f.methods)
 			}
 		})
+	}
+}
+
+// Which CRDs are followed, and as what, is decided from the CRD alone.
+func TestRoleOfACRD(t *testing.T) {
+	mk := func(group, kind string, owners []string, cats ...string) *crd {
+		c := &crd{}
+		c.Spec.Group, c.Spec.Names.Kind, c.Spec.Names.Categories = group, kind, cats
+		for _, o := range owners {
+			c.Metadata.OwnerReferences = append(c.Metadata.OwnerReferences, struct {
+				Kind string `json:"kind"`
+				Name string `json:"name"`
+			}{Kind: o, Name: "x"})
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		name string
+		c    *crd
+		want string
+	}{
+		{"managed resource", mk("s3.aws.upbound.io", "Bucket", []string{"Provider"}, "crossplane", "managed", "aws"), semantics.RoleManaged},
+		{"provider config", mk("aws.upbound.io", "ProviderConfig", nil, "crossplane", "provider", "aws"), semantics.RoleProvider},
+		{"provider config usage", mk("aws.upbound.io", "ProviderConfigUsage", nil, "crossplane", "provider", "aws"), ""},
+		{"Crossplane's own", mk("pkg.crossplane.io", "Provider", nil), semantics.RoleCore},
+		// The schema of a function's input: never an object, never readable.
+		{"function input by group", mk("gotemplating.fn.crossplane.io", "GoTemplate", nil), ""},
+		{"function input by owner", mk("template.fn.example.org", "Input", []string{"FunctionRevision"}), ""},
+		{"somebody else's", mk("cert-manager.io", "Certificate", nil), ""},
+	} {
+		if got := tc.c.role(); got != tc.want {
+			t.Errorf("%s: role %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

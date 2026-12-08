@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Count, Row } from "./api";
-import { listPath } from "./api";
-import { Link } from "./router";
+import { listPath, notReady } from "./api";
+import { Link, navigate } from "./router";
 
 // The pieces every page is made of. A thing looks the same wherever it
 // appears: a state is always a dot and a word, a count is always a total
@@ -78,15 +78,34 @@ export function Ago({ t, suffix = "" }: { t?: number; suffix?: string }) {
 
 export const group = (apiVersion: string) => (apiVersion.includes("/") ? apiVersion.slice(0, apiVersion.indexOf("/")) : "core");
 
-const ROLES: Record<string, string> = {
-  managed: "managed resource",
-  composite: "composite resource",
-  claim: "claim",
-  composed: "composed resource",
-  providerconfig: "provider config",
-  crossplane: "Crossplane",
-};
-export const roleName = (r: string) => ROLES[r] ?? r;
+// Crossplane's own grouping of what a cluster holds, in the order a
+// platform is built up: what teams ask for, what that becomes, and what
+// it all runs on.
+export const CATEGORIES: { id: string; one: string; many: string; hint: string }[] = [
+  { id: "claim", one: "claim", many: "Claims", hint: "What a team asked for, in its namespace. Each is backed by a composite resource" },
+  { id: "composite", one: "composite resource", many: "Composite resources", hint: "XRs: instances of your APIs, each made of other resources" },
+  { id: "managed", one: "managed resource", many: "Managed resources", hint: "MRs: one external resource each, reconciled by a provider" },
+  { id: "providerconfig", one: "provider config", many: "Provider configs", hint: "How a provider reaches its external API" },
+  { id: "package", one: "package", many: "Packages", hint: "Providers, functions, configurations and their revisions" },
+  { id: "api", one: "API definition", many: "APIs", hint: "What your platform offers: composite resource definitions, compositions and their revisions" },
+  { id: "crossplane", one: "Crossplane object", many: "Other Crossplane", hint: "Usages, environment configs, operations and the rest of Crossplane's own kinds" },
+  { id: "composed", one: "Kubernetes resource", many: "Kubernetes resources", hint: "Composed by a composite, but not Crossplane's: a ConfigMap, a Deployment" },
+];
+export const categoryName = (id: string) => CATEGORIES.find((c) => c.id === id)?.one ?? id;
+
+// rowGo makes a whole table row lead where its name leads. Links and
+// buttons inside the row keep doing what they do, and so does selecting
+// text; the name stays a real link, for the keyboard and for a new tab.
+export function rowGo(to: string) {
+  return {
+    className: "go",
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as Element).closest("a, button, input") || getSelection()?.toString()) return;
+      if (e.metaKey || e.ctrlKey) open(to, "_blank");
+      else navigate(to);
+    },
+  };
+}
 
 // ObjectLink names an object and leads to its page.
 export function ObjectLink({ o, kind = true }: { o: Row; kind?: boolean }) {
@@ -108,7 +127,7 @@ export function Counts({ c, q }: { c: Count; q: string }) {
     <span className="counts">
       <Link to={listPath(q)} className="tot">{c.total.toLocaleString()}</Link>
       {c.unready > 0 ? (
-        <Link to={listPath(`${q} -state:healthy`)} className="bad">{c.unready.toLocaleString()} not ready</Link>
+        <Link to={notReady(q)} className="bad">{c.unready.toLocaleString()} not ready</Link>
       ) : (
         <span className="ok">all ready</span>
       )}
@@ -116,25 +135,41 @@ export function Counts({ c, q }: { c: Count; q: string }) {
   );
 }
 
-// Cols sets a table's column widths. A number is pixels, a string is any
-// CSS width, and 0 leaves the column whatever space remains.
-export function Cols({ w }: { w: (number | string)[] }) {
+// Cols sets a table's column widths, in pixels.
+export function Cols({ w }: { w: number[] }) {
   return (
     <colgroup>
       {w.map((x, i) => (
-        <col key={i} style={x === 0 ? undefined : { width: x }} />
+        <col key={i} style={{ width: x }} />
       ))}
     </colgroup>
   );
 }
 
-// Table is a table that scrolls sideways on its own when the window is too
-// narrow for its columns, instead of squeezing them unreadable.
-export function Table({ cols, min, className = "", children }: { cols: (number | string)[]; min?: number; className?: string; children: ReactNode }) {
+// Table always fills the width it is given. A column is either a number,
+// which is its width in pixels, or a share of what the pixel columns
+// leave: "2fr" gets twice what "1fr" gets, and 0 is "1fr". A percentage is
+// read as a share too. So a table never has a squeezed column beside an
+// empty one, and it scrolls sideways only when the window is too narrow to
+// give the shared columns flex pixels each on average.
+export function Table({ cols, flex = 120, className = "", children }: { cols: (number | string)[]; flex?: number; className?: string; children: ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const share = (c: number | string) => (typeof c === "number" ? (c === 0 ? 1 : 0) : parseFloat(c) || 1);
+  const fixed = cols.reduce<number>((n, c) => n + (share(c) ? 0 : (c as number)), 0);
+  const shares = cols.reduce<number>((n, c) => n + share(c), 0);
+  const total = Math.max(width, fixed + flex * cols.filter((c) => share(c)).length);
+  const px = cols.map((c) => (share(c) ? Math.floor(((total - fixed) * share(c)) / shares) : (c as number)));
   return (
-    <div className="tw">
-      <table className={`t ${className}`} style={min ? { minWidth: min } : undefined}>
-        <Cols w={cols} />
+    <div className="tw" ref={wrap}>
+      <table className={`t ${className}`} style={{ width: total }}>
+        <Cols w={px} />
         {children}
       </table>
     </div>
@@ -188,24 +223,33 @@ export function Hero({ tone, title, sub, aside, children }: { tone: Tone; title:
   );
 }
 
-// SplitBar is one whole split into healthy, unhealthy and the rest, each
-// part labelled with its share and leading to the list of it.
-export function SplitBar({ healthy, unhealthy, other = 0, q = "", noun }: { healthy: number; unhealthy: number; other?: number; q?: string; noun: string }) {
-  const total = healthy + unhealthy + other;
+// SplitBar is one whole split into healthy, unhealthy, not ready yet and
+// switched off, each part labelled with its share and leading to the list
+// of it.
+export function SplitBar({ states, q = "", noun }: { states: Record<string, number>; q?: string; noun: string }) {
+  const n = (k: string) => states[k] ?? 0;
+  const parts = [
+    { cls: "healthy", key: "k-ok", count: n("healthy"), word: "healthy", to: "state:healthy" },
+    { cls: "unhealthy", key: "k-bad", count: n("unhealthy"), word: "unhealthy", to: "state:unhealthy" },
+    { cls: "other", key: "k-warn", count: n("unknown"), word: "not ready yet", to: "state:unknown" },
+    { cls: "idle", key: "k-idle", count: n("inactive") + n("deleting"), word: "inactive or being deleted", to: "state:inactive state:deleting" },
+  ];
+  const total = parts.reduce((t, p) => t + p.count, 0);
   if (total === 0) return null;
-  const pct = (n: number) => `${((n / total) * 100).toFixed(n / total < 0.1 && n > 0 ? 1 : 0)}%`;
-  const to = (t: string) => listPath(`${q} ${t}`.trim());
+  const pct = (c: number) => `${((c / total) * 100).toFixed(c / total < 0.1 ? 1 : 0)}%`;
   return (
     <>
-      <div className="split-bar" role="img" aria-label={`${healthy} healthy, ${unhealthy} unhealthy, ${other} other, of ${total}`}>
-        {healthy > 0 && <Link to={to("state:healthy")} className="healthy" style={{ flex: `${healthy} 0 0` }} title={`${healthy.toLocaleString()} healthy`}>{pct(healthy)}</Link>}
-        {unhealthy > 0 && <Link to={to("state:unhealthy")} className="unhealthy" style={{ flex: `${unhealthy} 0 auto` }} title={`${unhealthy.toLocaleString()} unhealthy`}>{pct(unhealthy)}</Link>}
-        {other > 0 && <Link to={to("-state:healthy -state:unhealthy")} className="other" style={{ flex: `${other} 0 auto` }} title={`${other.toLocaleString()} deleting or of unknown state`}>{pct(other)}</Link>}
+      <div className="split-bar" role="img" aria-label={parts.map((p) => `${p.count} ${p.word}`).join(", ")}>
+        {parts.map((p, i) => p.count > 0 && (
+          <Link key={p.cls} to={listPath(`${q} ${p.to}`.trim())} className={p.cls} style={{ flex: `${p.count} 0 ${i === 0 ? "0" : "auto"}` }} title={`Show the ${p.count.toLocaleString()} ${p.word}`}>
+            {pct(p.count)}
+          </Link>
+        ))}
       </div>
       <div className="legend">
-        <span><i className="k-ok" /><b>{healthy.toLocaleString()}</b> healthy</span>
-        {unhealthy > 0 && <span><i className="k-bad" /><b>{unhealthy.toLocaleString()}</b> unhealthy</span>}
-        {other > 0 && <span><i className="k-warn" /><b>{other.toLocaleString()}</b> deleting or unknown</span>}
+        {parts.map((p, i) => (i === 0 || p.count > 0) && (
+          <Link key={p.cls} to={listPath(`${q} ${p.to}`.trim())}><i className={p.key} /><b>{p.count.toLocaleString()}</b> {p.word}</Link>
+        ))}
         <span>of <b>{total.toLocaleString()}</b> {noun}</span>
       </div>
     </>
@@ -243,7 +287,7 @@ export function Meter({ c, q, scale }: { c: Count; q: string; scale: number }) {
         {c.unready > 0 && (
           <>
             {" · "}
-            <Link to={listPath(`${q} -state:healthy`)} className="bad">{c.unready.toLocaleString()} not ready</Link>
+            <Link to={notReady(q)} className="bad">{c.unready.toLocaleString()} not ready</Link>
           </>
         )}
       </span>

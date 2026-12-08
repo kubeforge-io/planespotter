@@ -1,11 +1,24 @@
-import { getApis } from "./api";
-import { Cond, Enum, Hero, Meter, ObjectLink, Table, Tile } from "./parts";
+import { getApis, notReady, type ApiDef } from "./api";
+import { useRowFilter, type Field } from "./Filter";
+import { Cond, Enum, Hero, Meter, ObjectLink, rowGo, Table, Tile } from "./parts";
 import { useLive } from "./useLive";
 
 // Apis lists what the platform offers: each definition with the kinds it
 // creates, the compositions that implement it and how many of it exist.
+const FIELDS: Field<ApiDef>[] = [
+  { key: "kind", doc: "The composite's kind", get: (a) => a.xrKind },
+  { key: "group", doc: "Its API group", get: (a) => a.group },
+  { key: "scope", doc: "Namespaced, Cluster or LegacyCluster", get: (a) => a.scope || "Cluster" },
+  { key: "established", doc: "Whether the definition is established", get: (a) => a.established || "Unknown" },
+  { key: "claim", doc: "The claim kind it offers", get: (a) => a.claimKind },
+  { key: "composition", doc: "A composition that implements it", get: (a) => a.compositions.map((c) => c.name) },
+  { key: "installedby", alias: "configuration", doc: "The configuration that installed it", get: (a) => a.installedBy },
+];
+const NONE: ApiDef[] = [];
+
 export function Apis() {
   const { data, error } = useLive(getApis);
+  const { shown, q, box } = useRowFilter(data?.apis ?? NONE, FIELDS, "APIs");
   if (error && !data) return <p className="error">{error}</p>;
   if (!data) return <p className="empty">Loading</p>;
   if (data.apis.length === 0) return <p className="empty">No composite resource definitions exist, or Planespotter may not read them.</p>;
@@ -28,10 +41,12 @@ export function Apis() {
       />
       <div className="tiles">
         <Tile label="APIs" c={{ total: n, unready: broken.length }} to={`/resources?q=${encodeURIComponent("kind:CompositeResourceDefinition")}`} word="not served" good="all served" />
-        <Tile label="Composites" c={composites} to={`/resources?q=${encodeURIComponent("role:composite" + (composites.unready ? " -state:healthy" : ""))}`} />
-        {claims && <Tile label="Claims" c={claimed} to={`/resources?q=${encodeURIComponent("role:claim" + (claimed.unready ? " -state:healthy" : ""))}`} />}
+        <Tile label="Composites" c={composites} to={composites.unready ? notReady("category:composite") : "/resources?q=category:composite"} />
+        {claims && <Tile label="Claims" c={claimed} to={claimed.unready ? notReady("category:claim") : "/resources?q=category:claim"} />}
       </div>
-      <Table min={claims ? 1440 : 1160} cols={[160, 0, 136, 112, 224, ...(claims ? [140, 204] : []), 200, 120]}>
+      {box}
+      {shown.length === 0 && <p className="empty">No API matches {q}.</p>}
+      {shown.length > 0 && <Table flex={100} cols={["1.3fr", "1.7fr", 108, 116, "2.2fr", ...(claims ? ["1.1fr", "2.2fr"] : []), "1.6fr", "1fr"]}>
         <thead>
           <tr>
             <th>Kind</th>
@@ -46,8 +61,8 @@ export function Apis() {
           </tr>
         </thead>
         <tbody>
-          {data.apis.map((a) => (
-            <tr key={a.uid}>
+          {shown.map((a) => (
+            <tr key={a.uid} {...rowGo(`/o/${a.uid}`)}>
               <td><ObjectLink o={{ ...a, name: a.xrKind }} kind={false} /></td>
               <td title={`${a.group} ${a.versions?.join(", ") ?? ""}`}>
                 <span className="mono">{a.group}</span> <span className="enum plain">{a.versions?.join(", ")}</span>
@@ -67,7 +82,7 @@ export function Apis() {
             </tr>
           ))}
         </tbody>
-      </Table>
+      </Table>}
     </div>
   );
 }
