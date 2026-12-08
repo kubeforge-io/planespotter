@@ -59,7 +59,7 @@ service:
   port: 80
   annotations: {}
 
-# Planespotter has no authentication of its own yet. Whatever you expose it
+# Planespotter has no authentication of its own. Whatever you expose it
 # through below must authenticate for it. The UI holds one long-lived stream
 # open for live updates, so a request timeout on the way cuts it every time
 # it fires; the UI reconnects, but turn the timeout off where you can.

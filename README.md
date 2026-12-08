@@ -16,6 +16,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 - [What it may do in your cluster](#what-it-may-do-in-your-cluster)
 - [Run it on your machine](#run-it-on-your-machine)
 - [Develop](#develop)
+- [Contribute](#contribute)
 - [Release](#release)
 
 ## What you get
@@ -135,7 +136,7 @@ values:
             kubernetes.io/metadata.name: gateway-system
 ```
 
-> **There is no authentication yet.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
+> **There is no authentication.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
 
 The first sync takes about 20 seconds per 50,000 resources; the pod is not ready until it is done. Kinds it may not read are reported at `/api/v1/kinds` as `forbidden`, and everything else keeps working.
 
@@ -180,7 +181,7 @@ gh workflow run ci.yaml --ref <branch> -f install=true    # and an install into 
 gh workflow run ci.yaml --ref <branch> -f snapshot=true   # and publish the branch as 0.0.0-g<commit>
 ```
 
-Dependencies look after themselves. Every Monday Dependabot opens one pull request with all updates (Go modules, UI packages, GitHub Actions, base images); CI runs on it, including the install into kind, and merges it when everything passes. A major version is left open with a comment. The configuration is [.github/dependabot.yml](.github/dependabot.yml).
+Dependencies are updated by Dependabot. Every Monday it opens one pull request with all updates (Go modules, UI packages, GitHub Actions, base images); CI runs on it, including the install into kind, and merges it when everything passes. A major version is left open with a comment. The configuration is [.github/dependabot.yml](.github/dependabot.yml).
 
 | Where | What |
 | --- | --- |
@@ -188,6 +189,10 @@ Dependencies look after themselves. Every Monday Dependabot opens one pull reque
 | [docs/ui.md](docs/ui.md) | How the pages are built and the rules of the design system |
 | [docs/benchmarks](docs/benchmarks/README.md) | The measurements behind the design, at 50,000 objects, and how to reproduce them |
 | [hack](hack/README.md) | Load generator, benchmark harness, and the checks CI runs |
+
+## Contribute
+
+Issues and pull requests are open to everyone. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and what a change has to hold to.
 
 ## Release
 
@@ -199,6 +204,6 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v0.2.0-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
 
-## Not there yet
+## What it does not do
 
-Authentication, history of what changed, metrics, installing for a single namespace, and signed images.
+It has no authentication, keeps no history of what changed, exports no metrics, cannot be installed for a single namespace, and its images are not signed.
