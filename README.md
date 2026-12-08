@@ -30,7 +30,7 @@ It follows the cluster live and works with Crossplane v1 and v2. It is built for
 
 ## Install
 
-Each release publishes two artifacts with the same version:
+Each release publishes two artifacts with the same version. Both are public: no account or pull secret is needed.
 
 | Artifact | Reference |
 | --- | --- |
@@ -62,8 +62,6 @@ spec:
   url: oci://ghcr.io/kubeforge-io/charts/planespotter
   ref:
     semver: 0.2.x
-  secretRef:          # only while the packages are private, see below
-    name: ghcr
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -77,22 +75,9 @@ spec:
     name: planespotter
   values:
     clusterName: prod-westeurope
-    imagePullSecrets:   # only while the packages are private
-      - name: ghcr
 ```
 
 `chartRef` needs Flux 2.3 or later. On a Flux that does not serve `OCIRepository` as `v1` yet, use `source.toolkit.fluxcd.io/v1beta2`.
-
-### Private packages
-
-While this repository is private, so are its packages: both the chart and the image need credentials. Create one pull secret in the namespace, from a token that may read packages (a classic personal access token with `read:packages`), and use it for both, as the Flux example does:
-
-```sh
-kubectl -n planespotter create secret docker-registry ghcr \
-  --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
-```
-
-With plain Helm, run `helm registry login ghcr.io` first and add `--set 'imagePullSecrets[0].name=ghcr'`.
 
 ## Configure
 
@@ -175,6 +160,8 @@ gh workflow run ci.yaml --ref <branch>                    # tests and chart chec
 gh workflow run ci.yaml --ref <branch> -f install=true    # and an install into kind with Crossplane
 gh workflow run ci.yaml --ref <branch> -f snapshot=true   # and publish the branch as 0.0.0-g<commit>
 ```
+
+Dependencies look after themselves. Every Monday Dependabot opens one pull request with all updates (Go modules, UI packages, GitHub Actions, base images); CI runs on it, including the install into kind, and merges it when everything passes. A major version is left open with a comment. The configuration is [.github/dependabot.yml](.github/dependabot.yml).
 
 | Where | What |
 | --- | --- |

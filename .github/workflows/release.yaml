@@ -123,16 +123,16 @@ jobs:
           path: dist/*.tgz
           if-no-files-found: error
 
-  # Installs what was just published, from the registry, as a user would.
+  # Installs what was just published, from the registry, as a user would:
+  # with no credentials at all. The packages are public, and this is what
+  # would notice if one stopped being so.
   verify:
     runs-on: ubuntu-latest
     needs: [version, image, chart]
     permissions:
       contents: read
-      packages: read
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
@@ -145,12 +145,8 @@ jobs:
           helm install crossplane crossplane-stable/crossplane -n crossplane-system --create-namespace --wait --timeout 5m
       - name: Install Planespotter from the registry
         run: |
-          kubectl create namespace planespotter
-          kubectl -n planespotter create secret docker-registry ghcr \
-            --docker-server=ghcr.io --docker-username="$GITHUB_ACTOR" --docker-password="$TOKEN"
-          echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          helm install planespotter "oci://$CHARTS/planespotter" --version "$VERSION" -n planespotter \
-            --set 'imagePullSecrets[0].name=ghcr' --set replicaCount=2 --wait --timeout 5m
+          helm install planespotter "oci://$CHARTS/planespotter" --version "$VERSION" -n planespotter --create-namespace \
+            --set replicaCount=2 --wait --timeout 5m
       - run: hack/smoke.sh
       - name: Logs on failure
         if: failure()
@@ -187,4 +183,4 @@ jobs:
             | Image (amd64, arm64) | `${{ env.IMAGE }}:${{ needs.version.outputs.version }}` |
             | Chart | `oci://${{ env.CHARTS }}/planespotter`, version `${{ needs.version.outputs.version }}` |
 
-            See the [README](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#install) for Flux and for pulling from a private registry.
+            See the [README](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#install) for Flux and the chart's values.
