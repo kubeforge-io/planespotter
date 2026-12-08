@@ -5,6 +5,7 @@ type: application
 version: 0.2.1
 appVersion: "0.2.1"
 home: https://github.com/kubeforge-io/planespotter
+icon: https://raw.githubusercontent.com/kubeforge-io/planespotter/main/ui/public/favicon.svg
 sources:
   - https://github.com/kubeforge-io/planespotter
 keywords:

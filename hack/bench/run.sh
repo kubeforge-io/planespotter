@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every M0 measurement in order against a throwaway envtest cluster and
+# Runs every benchmark in order against a throwaway envtest cluster and
 # leaves one JSON file per experiment in $OUT. See hack/README.md.
 #
 #   OBJECTS=50000 WORK=/var/tmp/planespotter-bench hack/bench/run.sh

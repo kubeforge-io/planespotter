@@ -1,15 +1,15 @@
-# M0 measurements
+# Benchmarks
 
-The numbers the design doc and ADRs cite. [RESULTS.md](RESULTS.md) has every table; the JSON files beside it are the raw output of each experiment.
+The measurements behind how Planespotter reads a cluster and what it keeps in memory. [RESULTS.md](RESULTS.md) has every table; [Architecture](../architecture.md) says what was decided from them.
 
 ## How to reproduce
 
 ```sh
 OBJECTS=50000 WORK=/var/tmp/planespotter-bench hack/bench/run.sh
-hack/bench/report.py /var/tmp/planespotter-bench/results > docs/design/measurements/RESULTS.md
+hack/bench/report.py /var/tmp/planespotter-bench/results > docs/benchmarks/RESULTS.md
 ```
 
-See [hack/README.md](../../../hack/README.md) for what the load generator creates and what each experiment asks.
+See [hack/README.md](../../hack/README.md) for what the load generator creates and what each experiment asks.
 
 ## Environment
 
@@ -37,4 +37,4 @@ Everything ran on the one machine: the API server, etcd, the load generator and 
 
 ## What these numbers are not
 
-They are from a prototype in `hack/`, written to compare options. The product does not exist yet. M1 points the same harness at the real binary, and from then on a regression of more than 10% fails the build, as the handoff requires.
+They are from a harness in `hack/`, written to compare ways of building Planespotter before it was built: several of the strategies, stores and layout engines measured here were rejected because of these numbers. They are not measurements of a release, and they stop at 50,000 objects.

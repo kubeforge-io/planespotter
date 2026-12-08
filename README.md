@@ -8,6 +8,9 @@ A read-only web UI for Crossplane that runs in your cluster. It answers the thre
 
 Plane spotters watch and log aircraft without ever touching them. Planespotter treats your control plane the same way: it never creates, changes or deletes anything, and it never reads Secrets.
 
+![The overview: how much of the control plane is ready, platform problems first, health by provider, API and namespace](docs/images/overview.png)
+
+- [A look](#a-look)
 - [Install](#install)
 - [Configure](#configure)
 - [What it may do in your cluster](#what-it-may-do-in-your-cluster)
@@ -27,6 +30,22 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 | Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose; compositions and operations add their function pipeline, step by step |
 
 It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
+
+## A look
+
+**Filter by typing.** The box offers the keys that match a word, then the values a key has in what is listed, with how many of each.
+
+![The resource list with the filter suggesting namespaces and their counts](docs/images/filter.png)
+
+**See what a composite is made of, and which part is not ready.** The graph pans and zooms, and steps through the failing resources one at a time.
+
+![A composite resource's graph with a failing bucket selected and its error beside it](docs/images/composite.png)
+
+**Read a composition as the pipeline it is.** Each step, the function it calls, and whether that function is installed and healthy.
+
+![A composition's pipeline, step by step](docs/images/pipeline.png)
+
+The screenshots are of a test cluster filled by the load generator in [hack](hack/README.md).
 
 ## Install
 
@@ -130,7 +149,7 @@ The first sync takes about 20 seconds per 50,000 resources; the pod is not ready
 | No write with one replica | A single replica writes nothing at all |
 | One write with several | A Lease in its own namespace, by name, so the replicas agree which of them watches the cluster |
 
-The reasoning is in [ADR-0013](docs/design/adr/0013-read-only-guarantee.md).
+How each of these is built is in [docs/architecture.md](docs/architecture.md#read-only-by-construction).
 
 ## Run it on your machine
 
@@ -165,9 +184,9 @@ Dependencies look after themselves. Every Monday Dependabot opens one pull reque
 
 | Where | What |
 | --- | --- |
-| [docs/design](docs/design/README.md) | One decision record per concern, backed by measurements at 50,000 objects |
-| [docs/design/ui.md](docs/design/ui.md) | How the pages are built and the rules of the design system |
-| [docs/design/measurements](docs/design/measurements/README.md) | The measurements and how to reproduce them |
+| [docs/architecture.md](docs/architecture.md) | How it reads a cluster, what it keeps, and why it is built that way |
+| [docs/ui.md](docs/ui.md) | How the pages are built and the rules of the design system |
+| [docs/benchmarks](docs/benchmarks/README.md) | The measurements behind the design, at 50,000 objects, and how to reproduce them |
 | [hack](hack/README.md) | Load generator, benchmark harness, and the checks CI runs |
 
 ## Release

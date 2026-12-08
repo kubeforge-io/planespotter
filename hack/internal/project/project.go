@@ -1,7 +1,7 @@
 // Package project is the benchmark's prototype of Planespotter's projection:
 // the small, fixed-shape record kept per object instead of the object itself.
 // It exists to measure what such a record costs. The product's projection is
-// designed in docs/design and may differ.
+// in internal/semantics and has grown since.
 package project
 
 import (

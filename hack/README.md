@@ -55,7 +55,7 @@ The same seed gives the same plan. Names are deterministic; UIDs and timestamps 
 OBJECTS=50000 WORK=/var/tmp/planespotter-bench hack/bench/run.sh
 ```
 
-This takes about 30 minutes and needs roughly 13 GiB of free memory, almost all of it for the API server. It leaves one JSON file per experiment in `$WORK/results`. The results that the design doc cites are committed under `docs/design/measurements/`.
+This takes about 30 minutes and needs roughly 13 GiB of free memory, almost all of it for the API server. It leaves one JSON file per experiment in `$WORK/results`. The tables are committed as [docs/benchmarks/RESULTS.md](../docs/benchmarks/RESULTS.md).
 
 | Experiment | Question it answers |
 | --- | --- |
