@@ -18,8 +18,15 @@ rules:
     verbs: ["get", "list", "watch"]
   {{- end }}
   {{- range .Values.rbac.extraRules }}
-  {{- if or (has "secrets" .resources) (has "*" .resources) }}
-  {{- fail "rbac.extraRules must name resources, and must not include secrets" }}
+  {{- range .resources }}
+  {{- if or (eq . "secrets") (contains "*" .) (contains "/" .) }}
+  {{- fail (printf "rbac.extraRules: %q is refused. Name whole resources; secrets, wildcards and subresources such as pods/exec are not accepted" .) }}
+  {{- end }}
+  {{- end }}
+  {{- range .apiGroups }}
+  {{- if contains "*" . }}
+  {{- fail "rbac.extraRules: name the API groups; a wildcard is not accepted" }}
+  {{- end }}
   {{- end }}
   - apiGroups: {{ toJson .apiGroups }}
     resources: {{ toJson .resources }}
@@ -40,8 +47,13 @@ subjects:
     name: {{ include "planespotter.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- with .Values.rbac.crossplaneViewRole }}
+{{- if has . (list "cluster-admin" "admin" "edit" "crossplane" "crossplane-admin" "crossplane-edit" "crossplane-rbac-manager") }}
+{{- fail (printf "rbac.crossplaneViewRole: %q grants more than reading. Name a role that grants get, list and watch only" .) }}
+{{- end }}
 ---
-# Read access to every Crossplane kind, maintained by Crossplane itself.
+# Read access to every Crossplane kind, maintained by Crossplane itself. The
+# chart binds whatever role is named here and cannot see what it grants: it
+# has to be one that only reads.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -56,10 +68,13 @@ subjects:
     name: {{ include "planespotter.serviceAccountName" $ }}
     namespace: {{ $.Release.Namespace }}
 {{- end }}
+{{- end }}
 {{- if gt (int .Values.replicaCount) 1 }}
 ---
 # The one write Planespotter makes: a Lease in its own namespace, so replicas
 # can agree which of them watches the cluster. Not rendered for one replica.
+# Rendered whatever rbac.create says: replicas that cannot take the Lease
+# never become ready, and the Role reaches no further than this namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -90,5 +105,4 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "planespotter.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
-{{- end }}
 {{- end }}

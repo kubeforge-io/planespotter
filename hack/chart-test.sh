@@ -19,8 +19,9 @@ extra=$(grep 'verbs:' <<<"$out" | grep -vE "$read_only" | sort | tr -d ' \n')
 [ "$extra" = 'verbs:["create"]verbs:["get","update"]' ] || { echo "chart: unexpected write verbs: $extra" >&2; exit 1; }
 grep -q 'resources: \["leases"\]' <<<"$out"
 
-# Secrets and wildcards cannot be granted, and verbs cannot be set.
-for rule in '{"apiGroups":[""],"resources":["secrets"]}' '{"apiGroups":[""],"resources":["*"]}' '{"apiGroups":[""],"resources":["configmaps"],"verbs":["delete"]}'; do
+# Secrets, wildcards and subresources cannot be granted, and verbs cannot be set.
+for rule in '{"apiGroups":[""],"resources":["secrets"]}' '{"apiGroups":[""],"resources":["*"]}' '{"apiGroups":[""],"resources":["*/*"]}' \
+  '{"apiGroups":[""],"resources":["pods/exec"]}' '{"apiGroups":["*"],"resources":["pods"]}' '{"apiGroups":[""],"resources":["configmaps"],"verbs":["delete"]}'; do
   if helm template ps $chart --set-json "rbac.extraRules=[$rule]" >/dev/null 2>&1; then
     echo "chart: accepted the rule $rule" >&2; exit 1
   fi
@@ -44,4 +45,23 @@ done
 
 # A value the chart does not know is a mistake, not something to ignore.
 if helm template ps $chart --set replicas=2 >/dev/null 2>&1; then echo "chart: accepted an unknown value" >&2; exit 1; fi
+# The view role is bound as named, so the names known to grant more are refused.
+for role in cluster-admin admin edit crossplane-admin crossplane-edit; do
+  if helm template ps $chart --set rbac.crossplaneViewRole=$role >/dev/null 2>&1; then
+    echo "chart: bound the ServiceAccount to $role" >&2; exit 1
+  fi
+done
+helm template ps $chart --set rbac.crossplaneViewRole=my-crossplane-view | grep -q 'name: my-crossplane-view'
+
+# A cluster name is one argument, whatever is in it.
+out=$(helm template ps $chart --set 'clusterName=prod: west')
+grep -q -- '- "--cluster-name=prod: west"' <<<"$out" || { echo "chart: the cluster name is not one quoted argument" >&2; exit 1; }
+
+# Replicas need their Lease even when the rest of the RBAC is someone else's.
+out=$(helm template ps $chart --set rbac.create=false --set replicaCount=2)
+grep -q '^kind: Role$' <<<"$out" && grep -q '^kind: RoleBinding$' <<<"$out" || { echo "chart: two replicas without a Lease Role" >&2; exit 1; }
+if grep -q '^kind: ClusterRole' <<<"$out"; then echo "chart: rbac.create=false still made cluster RBAC" >&2; exit 1; fi
+out=$(helm template ps $chart --set rbac.create=false)
+if grep -qE '^kind: (Cluster)?Role' <<<"$out"; then echo "chart: rbac.create=false with one replica made RBAC" >&2; exit 1; fi
+
 echo "chart: ok"

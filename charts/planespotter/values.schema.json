@@ -77,7 +77,18 @@
           "type": "boolean"
         },
         "crossplaneViewRole": {
-          "type": "string"
+          "type": "string",
+          "not": {
+            "enum": [
+              "cluster-admin",
+              "admin",
+              "edit",
+              "crossplane",
+              "crossplane-admin",
+              "crossplane-edit",
+              "crossplane-rbac-manager"
+            ]
+          }
         },
         "events": {
           "type": "boolean"
@@ -91,7 +102,8 @@
               "apiGroups": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[a-z0-9.-]*$"
                 }
               },
               "resources": {
@@ -99,10 +111,10 @@
                 "minItems": 1,
                 "items": {
                   "type": "string",
+                  "pattern": "^[a-z0-9.-]+$",
                   "not": {
                     "enum": [
-                      "secrets",
-                      "*"
+                      "secrets"
                     ]
                   }
                 }

@@ -15,7 +15,8 @@ Crossplane must be installed first. A value the chart does not know is rejected 
 | Deployment, Service, ServiceAccount | Always |
 | ClusterRole and ClusterRoleBinding: `get`, `list`, `watch` on CRDs, Events and `rbac.extraRules` | `rbac.create` |
 | ClusterRoleBinding to Crossplane's `crossplane-view` | `rbac.crossplaneViewRole` is set |
-| Role and RoleBinding for one Lease, PodDisruptionBudget | `replicaCount` is 2 or more |
+| Role and RoleBinding for one Lease, whatever `rbac.create` says | `replicaCount` is 2 or more |
+| PodDisruptionBudget | `replicaCount` is 2 or more |
 | HTTPRoute | `httpRoute.enabled` |
 | Ingress | `ingress.enabled` |
 | NetworkPolicy | `networkPolicy.enabled` |
@@ -42,10 +43,10 @@ Crossplane must be installed first. A value the chart does not know is rejected 
 
 | Value | Default | |
 | --- | --- | --- |
-| `rbac.create` | `true` | |
-| `rbac.crossplaneViewRole` | `crossplane-view` | ClusterRole with read access to Crossplane's kinds. `""` if you run Crossplane without its RBAC manager |
+| `rbac.create` | `true` | Create the cluster-wide read access. With `false` you grant it yourself; the Lease Role for replicas is still created |
+| `rbac.crossplaneViewRole` | `crossplane-view` | ClusterRole with read access to Crossplane's kinds. Bound as named, so it must only read; `cluster-admin`, `admin`, `edit` and Crossplane's admin and edit roles are refused. `""` if you run Crossplane without its RBAC manager |
 | `rbac.events` | `true` | Read Events, for the Events tab |
-| `rbac.extraRules` | `[]` | `apiGroups` and `resources` to read besides. Verbs are fixed; Secrets and `*` are refused |
+| `rbac.extraRules` | `[]` | `apiGroups` and `resources` to read besides. Verbs are fixed; Secrets, wildcards and subresources such as `pods/exec` are refused |
 | `serviceAccount.create` | `true` | |
 | `serviceAccount.name` | `""` | |
 | `serviceAccount.annotations` | `{}` | |

@@ -110,9 +110,9 @@ The values that matter. All of them are in the [chart's README](charts/planespot
 | `replicaCount` | `1` | Two or more share one set of watches through a Lease. They add availability, not capacity |
 | `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go heap limit follows it |
 | `qps` | `50` | Requests per second to the API server, at most |
-| `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. Set to `""` if you run Crossplane without its RBAC manager |
+| `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. The chart binds the role you name and cannot see what it grants, so it must be one that only reads; the well-known admin and edit roles are refused. Set to `""` if you run Crossplane without its RBAC manager |
 | `rbac.events` | `true` | Read Events, for the Events tab |
-| `rbac.extraRules` | `[]` | Read access to kinds your composites compose that are not Crossplane's, such as ConfigMaps. Only `get`, `list` and `watch`, never Secrets |
+| `rbac.extraRules` | `[]` | Read access to kinds your composites compose that are not Crossplane's, such as ConfigMaps. Only `get`, `list` and `watch`; Secrets, wildcards and subresources are refused |
 | `imagePullSecrets` | `[]` | Pull secrets for the image |
 | `httpRoute.enabled` | `false` | A Gateway API HTTPRoute to your Gateway, named in `httpRoute.parentRefs`. See the warning below first |
 | `ingress.enabled` | `false` | A classic Ingress, for clusters without a Gateway |
@@ -146,7 +146,7 @@ The first sync takes about 20 seconds per 50,000 resources; the pod is not ready
 | Promise | How it is kept |
 | --- | --- |
 | Skips what is not a resource | The input schemas functions install as CRDs are never objects, so they are not watched |
-| Reads only | The chart grants `get`, `list` and `watch` and fixes the verbs in the template. The one client that reaches the API server can only send GET. The UI's own API answers anything but GET with 405. CI checks all three |
+| Reads only | The rules the chart writes grant `get`, `list` and `watch`, with the verbs fixed in the template; beyond those it binds one role you name, `crossplane-view` by default. The one client that reaches the API server can only send GET. The UI's own API answers anything but GET with 405. CI checks all three |
 | Never reads Secrets | Secrets are refused in code whatever RBAC allows, the chart rejects a rule that names them, and `crossplane-view` grants nothing on them |
 | No write with one replica | A single replica writes nothing at all |
 | One write with several | A Lease in its own namespace, by name, so the replicas agree which of them watches the cluster |
