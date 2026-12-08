@@ -18,6 +18,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 - [Develop](#develop)
 - [Contribute](#contribute)
 - [Release](#release)
+- [Licence](#licence)
 
 ## What you get
 
@@ -207,3 +208,7 @@ The [release workflow](.github/workflows/release.yaml) tests the commit, publish
 ## What it does not do
 
 It has no authentication, keeps no history of what changed, exports no metrics, cannot be installed for a single namespace, and its images are not signed.
+
+## Licence
+
+[Apache License 2.0](LICENSE).

@@ -34,4 +34,6 @@ A change has to hold to four things:
 
 The UI has no dependencies beyond React and is written to stay that way. Its conventions are in [docs/ui.md](docs/ui.md).
 
+Planespotter is licensed under the [Apache License 2.0](LICENSE), and a contribution is made under the same licence.
+
 Keep a pull request to one change, and write the commit message for someone reading the history: what changed and why.
