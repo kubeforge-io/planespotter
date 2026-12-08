@@ -1,5 +1,6 @@
 import { getErrors, listPath, type ErrorCluster } from "./api";
-import { Hero, Table } from "./parts";
+import { useRowFilter, type Field } from "./Filter";
+import { Hero, rowGo, Table } from "./parts";
 import { Link } from "./router";
 import { useLive } from "./useLive";
 
@@ -7,7 +8,7 @@ import { useLive } from "./useLive";
 // the count leads because it says where to start.
 export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
   return (
-    <Table min={760} cols={[150, 0, "24%"]}>
+    <Table cols={[150, "3fr", "1fr"]}>
       <thead>
         <tr>
           <th className="num">Resources</th>
@@ -20,7 +21,7 @@ export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
           const max = Math.max(...clusters.map((x) => x.count));
           const kinds = Object.entries(c.kinds).sort((a, b) => b[1] - a[1]);
           return (
-            <tr key={c.id}>
+            <tr key={c.id} {...rowGo(listPath(`error:${c.id}`))}>
               <td className="num">
                 <Link to={listPath(`error:${c.id}`)} title="List these resources">{c.count.toLocaleString()}</Link>
                 <span className="errbar" style={{ width: `${Math.max(4, (c.count / max) * 100)}%` }} />
@@ -66,8 +67,23 @@ export function Errors() {
           <Stat label="Kinds affected" value={kinds} />
         </div>
       )}
-      {data.clusters.length > 0 && <ErrorTable clusters={data.clusters} />}
+      {data.clusters.length > 0 && <Clusters clusters={data.clusters} />}
     </div>
+  );
+}
+
+const FIELDS: Field<ErrorCluster>[] = [
+  { key: "kind", doc: "A kind that reports it", get: (c) => Object.keys(c.kinds) },
+  { key: "message", alias: "text", doc: "Part of what is reported", get: (c) => c.message },
+];
+
+function Clusters({ clusters }: { clusters: ErrorCluster[] }) {
+  const { shown, q, box } = useRowFilter(clusters, FIELDS, "errors");
+  return (
+    <>
+      {box}
+      {shown.length > 0 ? <ErrorTable clusters={shown} /> : <p className="empty">No error matches {q}.</p>}
+    </>
   );
 }
 

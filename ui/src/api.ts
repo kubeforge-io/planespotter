@@ -10,11 +10,12 @@ export interface Status {
 export interface Row {
   uid: string;
   role: string;
+  category: string;
   apiVersion: string;
   kind: string;
   namespace?: string;
   name: string;
-  state: "healthy" | "unhealthy" | "unknown" | "deleting";
+  state: "healthy" | "unhealthy" | "unknown" | "deleting" | "inactive";
   ready: string;
   synced: string;
   summary?: string;
@@ -174,12 +175,23 @@ export interface OverviewLine extends Count {
   query: string;
 }
 
+// Unreadable is a kind Planespotter follows but may not read, or cannot.
+export interface Unreadable {
+  kind: string;
+  group: string;
+  resource: string;
+  namespaced: boolean;
+  package?: string;
+  forbidden: boolean;
+  error?: string;
+}
+
 export interface Overview {
   platform: OverviewLine[];
   workload: OverviewLine[];
   errors: ErrorCluster[];
   errorTotal: number;
-  unreadable: { id: string; kind: string; group: string; state: string; error?: string }[] | null;
+  unreadable: Unreadable[];
 }
 
 const enc = encodeURIComponent;
@@ -190,3 +202,23 @@ export const getPackages = (signal?: AbortSignal) => get<{ packages: Package[] }
 export const getApis = (signal?: AbortSignal) => get<{ apis: ApiDef[] }>("/api/v1/apis", signal);
 export const getOverview = (signal?: AbortSignal) => get<Overview>("/api/v1/overview", signal);
 export const listPath = (q: string) => `/resources?q=${enc(q)}`;
+
+// NOT_READY selects what every count calls "not ready": unhealthy, or not
+// ready yet. What is inactive or being deleted is neither.
+export const NOT_READY = "state:unhealthy state:unknown";
+export const notReady = (q: string) => listPath(`${q} ${NOT_READY}`.trim());
+
+// What a filter can offer while it is typed.
+export interface FilterKey {
+  key: string;
+  alias?: string;
+  doc: string;
+  values?: string[];
+}
+export interface FilterValue {
+  value: string;
+  count?: number;
+}
+export const getFilterKeys = (signal?: AbortSignal) => get<{ keys: FilterKey[] }>("/api/v1/suggest", signal).then((r) => r.keys);
+export const getFilterValues = (key: string, part: string, rest: string, signal?: AbortSignal) =>
+  get<{ values: FilterValue[] }>(`/api/v1/suggest?${new URLSearchParams({ key, v: part, q: rest })}`, signal).then((r) => r.values);

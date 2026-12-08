@@ -48,7 +48,32 @@ There is no cluster-wide node graph. The graph of one composite and what it comp
 
 ## Column widths
 
-`Table` takes `cols`: a number is pixels, a string is any CSS width, and `0` takes what remains. Fixed pixel widths go to columns whose content has a known size (state, True/False, ages, counts). One column per table is `0`, and it is the one whose content varies most. Adding a column means deciding its width; there is no default.
+`Table` takes `cols`: a number is pixels, and a string such as `"2fr"` is a share of what the pixel columns leave. Pixel widths go to columns whose content has a known size (state, True/False, ages, counts); shares go to names, kinds and messages. Adding a column means deciding its width; there is no default. See [Width](#width).
+
+## Filters
+
+Every list has the same filter box (`ui/src/Filter.tsx`), and none of them explains itself in a placeholder: what can be filtered on is offered while typing.
+
+- A word suggests the keys that start with it, with what each means. `nam` offers `name:` and `namespace:`. Where a key has a short spelling (`ns:`), the suggestion says so and both work.
+- A key and a colon suggest its values among what the rest of the filter selects, with how many resources have each. The server answers from the same bitsets the list uses (`/api/v1/suggest`); the small lists (APIs, packages, errors) count their own rows.
+- Tab takes a suggestion, Enter applies, and taking a value applies at once. A leading `-` excludes. A bare word looks in names.
+- Keys are named after the column they filter.
+
+## Resources are grouped the way Crossplane groups them
+
+A kind alone says little: `Bucket` and `ProviderRevision` are not siblings. The list's sidebar groups by what a thing is in Crossplane (`category:`), with the kinds inside each group: claims, composite resources, managed resources, provider configs, packages, API definitions, other Crossplane objects, and composed kinds that are not Crossplane's. Name is the first column after state, because it is what is being looked for.
+
+## Getting to the problem
+
+- A number that says "N not ready" is always a link to exactly those N.
+- A table row leads where its name leads; the pointer and an accent bar on hover say so. The name stays a real link.
+- The list has All / Not ready / Healthy in its summary.
+- A composite's page has "Show the first one" next to its not-ready count: it opens the tree on what is wrong with the first failing leaf selected.
+- "Not ready" means unhealthy or not ready yet. What is inactive on purpose (an old package revision, a managed resource definition nobody activated) is its own grey state and is never counted as a problem.
+
+## Width
+
+Pages use the window's width. A table's columns are either a width in pixels, for values of known size such as a state or a condition, or a share of what those leave (`"2fr"`). So no column is squeezed beside an empty one, and a table scrolls sideways only below about 1200 pixels.
 
 ## The graph
 

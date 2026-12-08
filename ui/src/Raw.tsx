@@ -102,7 +102,7 @@ export function Events({ uid, resourceVersion }: { uid: string; resourceVersion:
   if (data.events.length === 0)
     return <p className="empty">No events. Kubernetes keeps them for about an hour, so a resource that has been quiet has none.</p>;
   return (
-    <Table min={900} cols={[92, 96, "18%", 0, 72, "20%"]}>
+    <Table cols={[92, 96, "1.2fr", "3fr", 72, "1.2fr"]}>
       <thead>
         <tr>
           <th>Last seen</th>
