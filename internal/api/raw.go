@@ -237,7 +237,15 @@ func events(ix *index.Index, c Getter, w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the API server cannot be asked for events")
 		return
 	}
-	resp, err := c.Get(r.Context(), "/api/v1/events", url.Values{"fieldSelector": {"involvedObject.uid=" + o.UID}, "limit": {"200"}})
+	// Events live in the namespace of what they are about, and those about
+	// a cluster-scoped object in "default". Asking there, not across the
+	// cluster, keeps one click from being a scan of every event there is.
+	ns := o.Namespace
+	if ns == "" {
+		ns = "default"
+	}
+	resp, err := c.Get(r.Context(), "/api/v1/namespaces/"+url.PathEscape(ns)+"/events",
+		url.Values{"fieldSelector": {"involvedObject.uid=" + o.UID}, "limit": {"200"}})
 	if kube.IsStatus(err, http.StatusForbidden) {
 		writeJSON(w, http.StatusOK, map[string]any{"events": []event{}, "unavailable": "Planespotter is not allowed to read events in this cluster"})
 		return

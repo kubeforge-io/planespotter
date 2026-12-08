@@ -291,7 +291,7 @@ func TestYAML(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	api := &fakeAPI{bodies: map[string]string{"/api/v1/events": `{"items": [
+	api := &fakeAPI{bodies: map[string]string{"/api/v1/namespaces/default/events": `{"items": [
 		{"type": "Normal", "reason": "Created", "message": "old", "lastTimestamp": "2026-01-01T10:00:00Z", "source": {"component": "provider-aws"}},
 		{"type": "Warning", "reason": "CannotObserve", "message": "new", "count": 7, "lastTimestamp": "2026-01-01T11:00:00Z", "reportingComponent": "managed/bucket"}]}`}}
 	s, _ := platform(t, api)
@@ -309,12 +309,18 @@ func TestEvents(t *testing.T) {
 		out.Events[0].Source != "managed/bucket" || out.Events[1].Count != 1 {
 		t.Errorf("events = %+v", out.Events)
 	}
-	if got := api.asked[0]; !strings.Contains(got, "fieldSelector=involvedObject.uid%3Db1") {
+	// Asked in one namespace, never across the cluster: "default" for a
+	// cluster-scoped object, its own for a namespaced one.
+	if got := api.asked[0]; !strings.HasPrefix(got, "/api/v1/namespaces/default/events?") || !strings.Contains(got, "fieldSelector=involvedObject.uid%3Db1") {
 		t.Errorf("asked %q", got)
+	}
+	get(t, s.URL+"/api/v1/objects/x/events", &struct{}{})
+	if got := api.asked[len(api.asked)-1]; !strings.HasPrefix(got, "/api/v1/namespaces/team-a/events?") {
+		t.Errorf("for a namespaced object asked %q", got)
 	}
 
 	// Without the permission the page still works, and says why it is empty.
-	api.errs = map[string]error{"/api/v1/events": &kube.StatusError{Code: http.StatusForbidden}}
+	api.errs = map[string]error{"/api/v1/namespaces/default/events": &kube.StatusError{Code: http.StatusForbidden}}
 	out.Events = nil
 	if code := get(t, s.URL+"/api/v1/objects/b1/events", &out); code != 200 || out.Unavailable == "" || len(out.Events) != 0 {
 		t.Errorf("forbidden events = %d %+v", code, out)

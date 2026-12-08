@@ -95,7 +95,7 @@ func TestBadInput(t *testing.T) {
 	if resp.StatusCode != 404 {
 		t.Errorf("unknown endpoint = %d", resp.StatusCode)
 	}
-	resp, _ = http.Get(s.URL + "/some/deep/link")
+	resp, _ = http.Get(s.URL + "/o/some-object?tab=yaml")
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 		t.Errorf("deep link = %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
@@ -199,5 +199,45 @@ func TestStreamAnnouncesChanges(t *testing.T) {
 	r2.Body.Close()
 	if out.Total != 1 || out.Clusters[0].Message != "boom" || out.Clusters[0].Count != 1 {
 		t.Errorf("errors = %+v", out)
+	}
+}
+
+// The UI's own paths load the application; anything else that is not a
+// file does not exist, and says so.
+func TestOnlyTheUIsPathsServeTheUI(t *testing.T) {
+	s := server(t)
+	for path, want := range map[string]int{
+		"/": 200, "/resources": 200, "/apis": 200, "/packages": 200, "/errors": 200, "/o/some-uid": 200,
+		"/metrics": 404, "/favicon.ico": 404, "/debug/pprof/": 404, "/admin": 404, "/api/v1/nope": 404,
+	} {
+		resp, err := http.Get(s.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
+		}
+		if want == 404 && strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+			t.Errorf("GET %s answered with a page", path)
+		}
+	}
+}
+
+// A local instance answers only when addressed as this machine. A page in
+// the same browser that points a name of its own at 127.0.0.1 is refused.
+func TestLocalOnlyRefusesOtherHosts(t *testing.T) {
+	h := LocalOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) }))
+	for host, want := range map[string]int{
+		"127.0.0.1:8080": 200, "localhost:8080": 200, "localhost": 200, "[::1]:8080": 200,
+		"evil.example": 403, "evil.example:8080": 403, "127.0.0.1.evil.example:8080": 403, "": 403,
+	} {
+		req := httptest.NewRequest("GET", "/api/v1/status", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Host %q = %d, want %d", host, rec.Code, want)
+		}
 	}
 }
