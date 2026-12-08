@@ -1,1 +1,197 @@
-# planespotter
+# Planespotter
+
+A read-only web UI for Crossplane that runs in your cluster. It answers the three questions a platform team asks every day:
+
+- **What exists?** Every claim, composite, managed resource, package, definition and composition, filterable.
+- **Why isn't it ready?** Conditions, events and the tree of what a composite composes, with the unready resources marked.
+- **What does it hang together with?** The definition, composition, functions, provider, provider config and usages behind any object.
+
+Plane spotters watch and log aircraft without ever touching them. Planespotter treats your control plane the same way: it never creates, changes or deletes anything, and it never reads Secrets.
+
+- [Install](#install)
+- [Configure](#configure)
+- [What it may do in your cluster](#what-it-may-do-in-your-cluster)
+- [Run it on your machine](#run-it-on-your-machine)
+- [Develop](#develop)
+- [Release](#release)
+
+## What you get
+
+| Page | What it shows |
+| --- | --- |
+| Overview | How much of the cluster is ready, platform problems first, health by provider, API and namespace, the most common errors |
+| Resources | Every Crossplane resource with its health. Filter with `kind:`, `group:`, `ns:`, `name:`, `state:`, `role:`, `provider:`, `providerconfig:`, `composition:`, `error:`, `label:` or plain text |
+| APIs | Every CompositeResourceDefinition, the compositions behind it, and how many composites and claims use it |
+| Packages | Providers, functions and configurations, with the kinds and resources each provider answers for |
+| Errors | Failing resources grouped by what they report |
+| Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose |
+
+It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
+
+## Install
+
+Each release publishes two artifacts with the same version:
+
+| Artifact | Reference |
+| --- | --- |
+| Chart | `oci://ghcr.io/kubeforge-io/charts/planespotter` |
+| Image (amd64, arm64) | `ghcr.io/kubeforge-io/planespotter` |
+
+Crossplane must already be installed. The chart binds to Crossplane's `crossplane-view` ClusterRole.
+
+### Helm
+
+```sh
+helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.1.0 \
+  -n planespotter --create-namespace
+kubectl -n planespotter port-forward svc/planespotter 8080:80
+```
+
+Then open http://127.0.0.1:8080.
+
+### Flux
+
+```yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: planespotter
+  namespace: planespotter
+spec:
+  interval: 1h
+  url: oci://ghcr.io/kubeforge-io/charts/planespotter
+  ref:
+    semver: 0.1.x
+  secretRef:          # only while the packages are private, see below
+    name: ghcr
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: planespotter
+  namespace: planespotter
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: planespotter
+  values:
+    clusterName: prod-westeurope
+    imagePullSecrets:   # only while the packages are private
+      - name: ghcr
+```
+
+`chartRef` needs Flux 2.3 or later. On a Flux that does not serve `OCIRepository` as `v1` yet, use `source.toolkit.fluxcd.io/v1beta2`.
+
+### Private packages
+
+While this repository is private, so are its packages: both the chart and the image need credentials. Create one pull secret in the namespace, from a token that may read packages (a classic personal access token with `read:packages`), and use it for both, as the Flux example does:
+
+```sh
+kubectl -n planespotter create secret docker-registry ghcr \
+  --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
+```
+
+With plain Helm, run `helm registry login ghcr.io` first and add `--set 'imagePullSecrets[0].name=ghcr'`.
+
+## Configure
+
+The values that matter. All of them are in the [chart's README](charts/planespotter/README.md). A value the chart does not know is rejected.
+
+| Value | Default | What it does |
+| --- | --- | --- |
+| `clusterName` | `""` | Name shown in the UI, to tell clusters apart |
+| `replicaCount` | `1` | Two or more share one set of watches through a Lease. They add availability, not capacity |
+| `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go heap limit follows it |
+| `qps` | `50` | Requests per second to the API server, at most |
+| `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. Set to `""` if you run Crossplane without its RBAC manager |
+| `rbac.events` | `true` | Read Events, for the Events tab |
+| `rbac.extraRules` | `[]` | Read access to kinds your composites compose that are not Crossplane's, such as ConfigMaps. Only `get`, `list` and `watch`, never Secrets |
+| `imagePullSecrets` | `[]` | Pull secrets for the image |
+| `httpRoute.enabled` | `false` | A Gateway API HTTPRoute to your Gateway, named in `httpRoute.parentRefs`. See the warning below first |
+| `ingress.enabled` | `false` | A classic Ingress, for clusters without a Gateway |
+| `networkPolicy.enabled` | `false` | Only the replicas and the peers in `networkPolicy.ingressFrom` may connect to the pods |
+
+Behind a Gateway, with the gateway's namespace let through the NetworkPolicy:
+
+```yaml
+values:
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: internal
+        namespace: gateway-system
+    hostnames:
+      - planespotter.example.com
+  networkPolicy:
+    enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: gateway-system
+```
+
+> **There is no authentication yet.** Anyone who can reach the service can read everything Planespotter can. Keep it behind `kubectl port-forward`, or put a proxy that authenticates in front of it before exposing it.
+
+The first sync takes about 20 seconds per 50,000 resources; the pod is not ready until it is done. Kinds it may not read are reported at `/api/v1/kinds` as `forbidden`, and everything else keeps working.
+
+## What it may do in your cluster
+
+| Promise | How it is kept |
+| --- | --- |
+| Reads only | The chart grants `get`, `list` and `watch` and fixes the verbs in the template. The one client that reaches the API server can only send GET. The UI's own API answers anything but GET with 405. CI checks all three |
+| Never reads Secrets | Secrets are refused in code whatever RBAC allows, the chart rejects a rule that names them, and `crossplane-view` grants nothing on them |
+| No write with one replica | A single replica writes nothing at all |
+| One write with several | A Lease in its own namespace, by name, so the replicas agree which of them watches the cluster |
+
+The reasoning is in [ADR-0013](docs/design/adr/0013-read-only-guarantee.md).
+
+## Run it on your machine
+
+Against whatever your kubeconfig points at, serving on localhost only:
+
+```sh
+make build                                   # needs Go and Node
+bin/planespotter local                       # current context, http://127.0.0.1:8080
+bin/planespotter local --context prod --port 9090
+```
+
+It needs `get`, `list` and `watch` on CustomResourceDefinitions and the Crossplane kinds.
+
+## Develop
+
+```sh
+make build        # UI and binary, into bin/planespotter
+make test         # read-only lint, gofmt, go vet, go test -race
+make chart-test   # helm lint and the chart's RBAC promises (needs helm)
+make image        # the container image (needs Docker)
+```
+
+CI runs on pull requests and on `main`. On a work branch it is started by hand:
+
+```sh
+gh workflow run ci.yaml --ref <branch>                    # tests and chart checks
+gh workflow run ci.yaml --ref <branch> -f install=true    # and an install into kind with Crossplane
+gh workflow run ci.yaml --ref <branch> -f snapshot=true   # and publish the branch as 0.0.0-g<commit>
+```
+
+| Where | What |
+| --- | --- |
+| [docs/design](docs/design/README.md) | One decision record per concern, backed by measurements at 50,000 objects |
+| [docs/design/ui.md](docs/design/ui.md) | How the pages are built and the rules of the design system |
+| [docs/design/measurements](docs/design/measurements/README.md) | The measurements and how to reproduce them |
+| [hack](hack/README.md) | Load generator, benchmark harness, and the checks CI runs |
+
+## Release
+
+A release is a tag on `main`:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v0.2.0-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
+
+## Not there yet
+
+Authentication, history of what changed, metrics, installing for a single namespace, and signed images.

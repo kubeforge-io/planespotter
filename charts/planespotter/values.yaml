@@ -1,0 +1,145 @@
+# One replica needs no Lease and makes no write to the cluster at all.
+# With two or more, the replicas share one set of watches through a Lease in
+# the release namespace: one ingests and answers, the others forward to it.
+# Extra replicas add availability, not capacity.
+replicaCount: 1
+# Old ReplicaSets kept for a rollback.
+revisionHistoryLimit: 3
+
+image:
+  repository: ghcr.io/kubeforge-io/planespotter
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # Pins the image, as sha256:... Used with the tag if both are set.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+# Labels added to everything the chart creates.
+commonLabels: {}
+
+# Name shown in the UI, to tell clusters apart.
+clusterName: ""
+
+rbac:
+  create: true
+  # Crossplane's RBAC manager keeps this ClusterRole up to date with read
+  # access to every Crossplane kind, including those of providers and XRDs
+  # installed later. It grants nothing on Secrets. Set to "" if you run
+  # Crossplane without its RBAC manager, and grant access with extraRules.
+  crossplaneViewRole: crossplane-view
+  # Read Events, for the Events tab of a resource. Without it the tab says
+  # that events cannot be read, and everything else works.
+  events: true
+  # Further read access, for kinds your composites compose that are not
+  # Crossplane's. Only get, list and watch are accepted, and never on Secrets.
+  # extraRules:
+  #   - apiGroups: [""]
+  #     resources: ["configmaps"]
+  #   - apiGroups: ["apps"]
+  #     resources: ["deployments"]
+  extraRules: []
+
+serviceAccount:
+  create: true
+  # Defaults to the release's full name; "default" if create is false.
+  name: ""
+  annotations: {}
+
+# API server requests per second, at most.
+qps: 50
+
+# Further environment variables for the container, such as HTTPS_PROXY.
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# Planespotter has no authentication of its own yet. Whatever you expose it
+# through below must authenticate for it. The UI holds one long-lived stream
+# open for live updates, so a request timeout on the way cuts it every time
+# it fires; the UI reconnects, but turn the timeout off where you can.
+
+# A Gateway API HTTPRoute. The Gateway is yours; name it in parentRefs.
+httpRoute:
+  enabled: false
+  annotations: {}
+  labels: {}
+  # parentRefs:
+  #   - name: internal
+  #     namespace: gateway-system
+  #     sectionName: https
+  parentRefs: []
+  # hostnames:
+  #   - planespotter.example.com
+  hostnames: []
+  # HTTPRouteFilters for the one rule, such as a header modifier or an
+  # ExtensionRef to your gateway's authentication.
+  filters: []
+  # timeouts:
+  #   request: 0s
+  timeouts: {}
+
+# A classic Ingress, for clusters without a Gateway.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  labels: {}
+  host: ""
+  tls: []
+
+# Limits who can open a connection to the pods. With nothing in ingressFrom,
+# only the replicas themselves can, and you reach the UI with
+# kubectl port-forward. Add the namespace of your gateway to let it in.
+# Outbound traffic is not restricted. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # ingressFrom:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: gateway-system
+  ingressFrom: []
+
+# With two or more replicas, keeps one available through node drains.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Memory grows with the number of resources: allow about 150Mi plus 2Ki per
+# resource. 512Mi covers 150,000.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+# The defaults meet the "restricted" Pod Security Standard. On OpenShift,
+# unset runAsUser and runAsGroup so that the platform assigns them.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+deploymentAnnotations: {}
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+# With two or more replicas and neither of the next two set, the replicas
+# prefer different nodes.
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""

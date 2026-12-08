@@ -1,0 +1,23 @@
+{
+  "strategy": "slim",
+  "watch_list_requested": false,
+  "parallel": 16,
+  "kinds": 316,
+  "objects": 0,
+  "sync_ms": 1396,
+  "list_requests": 316,
+  "watch_requests": 316,
+  "bytes_read_mib": 0.04,
+  "responses_429": 2,
+  "watch_reconnects": 0,
+  "after_sync": {
+    "heap_live_mib": 3.74,
+    "heap_sys_mib": 18.16,
+    "rss_mib": 49.63,
+    "peak_rss_mib": 49.73,
+    "total_alloc_mib": 19.75,
+    "cpu_seconds": 0.32,
+    "goroutines": 636
+  },
+  "heap_bytes_per_object": 0
+}

@@ -1,0 +1,192 @@
+export interface Status {
+  version: string;
+  cluster: string;
+  state: "discovering" | "syncing" | "ready";
+  objects: number;
+  kinds: Record<string, number>;
+  kindTotal: number;
+}
+
+export interface Row {
+  uid: string;
+  role: string;
+  apiVersion: string;
+  kind: string;
+  namespace?: string;
+  name: string;
+  state: "healthy" | "unhealthy" | "unknown" | "deleting";
+  ready: string;
+  synced: string;
+  summary?: string;
+  created: number;
+  since?: number;
+  paused?: boolean;
+  error?: string;
+}
+
+export interface Page {
+  query: string;
+  total: number;
+  rows: Row[];
+  facets: Record<string, Record<string, number>>;
+  nextCursor?: string;
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const resp = await fetch(path, { signal });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    throw new Error(body.error ?? `HTTP ${resp.status}`);
+  }
+  // A body cut short is a failure, not an empty answer.
+  return (await resp.json()) as T;
+}
+
+export const getStatus = (signal?: AbortSignal) => get<Status>("/api/v1/status", signal);
+
+export function getObjects(q: string, cursor?: string, signal?: AbortSignal) {
+  const p = new URLSearchParams({ q, limit: "100" });
+  if (cursor) p.set("cursor", cursor);
+  return get<Page>(`/api/v1/objects?${p}`, signal);
+}
+
+export interface Condition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransition?: number;
+}
+
+export interface ObjectDetail extends Row {
+  conditions: Condition[];
+  labels?: Record<string, string>;
+  externalName?: string;
+  providerConfig?: string;
+  composition?: string;
+  revision?: string;
+  ancestors: Row[];
+  related: Relation[];
+  links: ListLink[];
+  resourceVersion: string;
+  package?: string;
+  finalizers?: string[];
+  generation: number;
+  observedGeneration?: number;
+}
+
+export type NodeState = Row["state"] | "missing" | "untracked";
+
+export interface TreeNode extends Omit<Row, "state"> {
+  state: NodeState;
+  parent: number;
+  missing?: string;
+  conditions?: Condition[];
+  descendants: number;
+  unready: number;
+}
+
+export interface Tree {
+  nodes: TreeNode[];
+  truncated: boolean;
+  maxNodes: number;
+  warnAbove: number;
+}
+
+// getFacets counts what matches a query by state, role, kind and namespace.
+export const getFacets = (q: string, signal?: AbortSignal) => get<Page>(`/api/v1/objects?${new URLSearchParams({ q, limit: "1" })}`, signal);
+
+export const getObject = (uid: string, signal?: AbortSignal) =>
+  get<ObjectDetail>(`/api/v1/objects/${encodeURIComponent(uid)}`, signal);
+export const getTree = (uid: string, signal?: AbortSignal) =>
+  get<Tree>(`/api/v1/objects/${encodeURIComponent(uid)}/tree`, signal);
+
+export interface ErrorCluster {
+  id: string;
+  message: string;
+  count: number;
+  kinds: Record<string, number>;
+}
+
+export const getErrors = (signal?: AbortSignal) =>
+  get<{ clusters: ErrorCluster[]; total: number }>("/api/v1/errors", signal);
+
+export interface Relation {
+  label: string;
+  object?: Row;
+  text?: string;
+  note?: string;
+}
+
+export interface ListLink {
+  label: string;
+  query: string;
+  total: number;
+  unready: number;
+}
+
+export interface Count {
+  total: number;
+  unready: number;
+}
+
+export interface RawObject {
+  yaml: string;
+  resourceVersion: string;
+  hidden: string[] | null;
+  command: string;
+}
+
+export interface KubeEvent {
+  type: string;
+  reason: string;
+  message: string;
+  count: number;
+  last: number;
+  source?: string;
+}
+
+export interface Package extends Row {
+  image: string;
+  revision?: string;
+  installed: string;
+  healthy: string;
+  kinds: number;
+  managed: Count;
+  compositions: number;
+}
+
+export interface ApiDef extends Row {
+  group: string;
+  xrKind: string;
+  claimKind?: string;
+  scope?: string;
+  versions: string[] | null;
+  established: string;
+  compositions: Row[];
+  composites: Count;
+  claims: Count;
+  installedBy?: string;
+}
+
+export interface OverviewLine extends Count {
+  label: string;
+  query: string;
+}
+
+export interface Overview {
+  platform: OverviewLine[];
+  workload: OverviewLine[];
+  errors: ErrorCluster[];
+  errorTotal: number;
+  unreadable: { id: string; kind: string; group: string; state: string; error?: string }[] | null;
+}
+
+const enc = encodeURIComponent;
+export const getYAML = (uid: string, signal?: AbortSignal) => get<RawObject>(`/api/v1/objects/${enc(uid)}/yaml`, signal);
+export const getEvents = (uid: string, signal?: AbortSignal) =>
+  get<{ events: KubeEvent[]; unavailable?: string }>(`/api/v1/objects/${enc(uid)}/events`, signal);
+export const getPackages = (signal?: AbortSignal) => get<{ packages: Package[] }>("/api/v1/packages", signal);
+export const getApis = (signal?: AbortSignal) => get<{ apis: ApiDef[] }>("/api/v1/apis", signal);
+export const getOverview = (signal?: AbortSignal) => get<Overview>("/api/v1/overview", signal);
+export const listPath = (q: string) => `/resources?q=${enc(q)}`;

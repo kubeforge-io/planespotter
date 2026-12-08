@@ -1,0 +1,305 @@
+package index
+
+import (
+	"sort"
+
+	"github.com/kubeforge-io/planespotter/internal/query"
+	"github.com/kubeforge-io/planespotter/internal/semantics"
+)
+
+// indexedKeys are the filter keys answered from bitsets. Every object has
+// one value for each.
+var indexedKeys = []string{"state", "role", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
+
+// sparse is the result size up to which rows are sorted rather than read
+// from the ordered index.
+const sparse = 4096
+
+// facetKind is a field of its own: filters compare kinds without case, the
+// facet shows them as written.
+const facetKind = "Kind"
+
+// facetField maps a facet's name in the API to the field it counts.
+var facetField = map[string]string{"state": "state", "role": "role", "kind": facetKind, "namespace": "ns"}
+
+// enter and leave keep the slot table, the bitsets and the error clusters in
+// step with one object. Callers hold mu for writing.
+func (ix *Index) enter(o *semantics.Obj) {
+	if n := len(ix.free); n > 0 {
+		o.Slot, ix.free = ix.free[n-1], ix.free[:n-1]
+		ix.slots[o.Slot] = o
+	} else {
+		o.Slot = uint32(len(ix.slots))
+		ix.slots = append(ix.slots, o)
+	}
+	ix.live.set(o.Slot)
+	ix.eachValue(o, func(field, value string) {
+		m := ix.fields[field]
+		if m == nil {
+			m = map[string]*bitset{}
+			ix.fields[field] = m
+		}
+		b := m[value]
+		if b == nil {
+			b = &bitset{}
+			m[value] = b
+		}
+		b.set(o.Slot)
+	})
+	if o.ErrorID != "" {
+		c := ix.errors[o.ErrorID]
+		if c == nil {
+			c = &errorCluster{text: o.ErrorText, kinds: map[string]int{}}
+			ix.errors[o.ErrorID] = c
+		}
+		c.count++
+		c.kinds[o.Kind]++
+	}
+}
+
+func (ix *Index) leave(o *semantics.Obj) {
+	ix.live.clear(o.Slot)
+	ix.eachValue(o, func(field, value string) {
+		if b := ix.fields[field][value]; b != nil {
+			b.clear(o.Slot)
+		}
+	})
+	ix.slots[o.Slot] = nil
+	ix.free = append(ix.free, o.Slot)
+	if c := ix.errors[o.ErrorID]; c != nil {
+		c.count--
+		if c.kinds[o.Kind]--; c.kinds[o.Kind] == 0 {
+			delete(c.kinds, o.Kind)
+		}
+		if c.count == 0 {
+			delete(ix.errors, o.ErrorID)
+		}
+	}
+}
+
+func (ix *Index) eachValue(o *semantics.Obj, f func(field, value string)) {
+	for _, k := range indexedKeys {
+		v, _ := query.Indexed(o, k)
+		f(k, v)
+	}
+	f(facetKind, o.Kind)
+}
+
+// Cursor is a position in list order: the key of the last row of a page.
+type Cursor struct {
+	Namespace, Name, Kind, UID string
+}
+
+// Result is one page of a list, with counts over the whole result set.
+type Result struct {
+	Total  int
+	Rows   []*semantics.Obj
+	Facets map[string]map[string]int
+	// Next is set when more rows follow.
+	Next *Cursor
+}
+
+// FacetFields are the fields counted for every list.
+var FacetFields = []string{"state", "role", "kind", "namespace"}
+
+// Query returns the page of up to limit matching objects after the cursor,
+// with the total and facet counts for the whole result set.
+//
+// The result set is computed as a bitset: indexed keys are intersections of
+// stored bitsets, and only name, text and label filters look at objects, and
+// then only at those the other filters left. Totals and facets are bit
+// counts. Rows are read from the ordered index from the cursor on, stopping
+// when the page is full.
+func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+
+	set := ix.live.clone()
+	// Same key: any of. Different keys: all of. Negated: none of.
+	anyOf := map[string][]string{}
+	var keys []string
+	var scanned []query.Term // negated terms that need the object
+	for _, t := range q.Terms {
+		_, indexed := query.Indexed(&semantics.Obj{}, t.Key)
+		switch {
+		case t.Not && indexed:
+			if b := ix.fields[t.Key][query.IndexedValue(t.Key, t.Value)]; b != nil {
+				set.andNot(*b)
+			}
+		case t.Not:
+			scanned = append(scanned, t)
+		default:
+			if _, ok := anyOf[t.Key]; !ok {
+				keys = append(keys, t.Key)
+			}
+			anyOf[t.Key] = append(anyOf[t.Key], t.Value)
+		}
+	}
+	var scanKeys []string
+	for _, k := range keys {
+		if _, indexed := query.Indexed(&semantics.Obj{}, k); !indexed {
+			scanKeys = append(scanKeys, k)
+			continue
+		}
+		var union bitset
+		for _, v := range anyOf[k] {
+			if b := ix.fields[k][query.IndexedValue(k, v)]; b != nil {
+				union.or(*b)
+			}
+		}
+		set.and(union)
+	}
+	if len(scanKeys) > 0 || len(scanned) > 0 {
+		set.each(func(s uint32) {
+			o := ix.slots[s]
+			for _, k := range scanKeys {
+				ok := false
+				for _, v := range anyOf[k] {
+					if ok = query.MatchTerm(o, k, v); ok {
+						break
+					}
+				}
+				if !ok {
+					set.clear(s)
+					return
+				}
+			}
+			for _, t := range scanned {
+				if query.MatchTerm(o, t.Key, t.Value) {
+					set.clear(s)
+					return
+				}
+			}
+		})
+	}
+
+	res := Result{Total: set.count(), Facets: map[string]map[string]int{}}
+	for _, f := range FacetFields {
+		counts := map[string]int{}
+		for v, b := range ix.fields[facetField[f]] {
+			if n := set.countAnd(*b); n > 0 {
+				counts[v] = n
+			}
+		}
+		res.Facets[f] = counts
+	}
+	if res.Total == 0 || limit <= 0 {
+		return res
+	}
+	// A small result is sorted directly. Walking the ordered index for it
+	// would visit every object to find a handful.
+	if res.Total <= sparse {
+		rows := make([]*semantics.Obj, 0, res.Total)
+		set.each(func(s uint32) { rows = append(rows, ix.slots[s]) })
+		sort.Slice(rows, func(i, j int) bool { return less(rows[i], rows[j]) })
+		if after != nil {
+			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
+			rows = rows[sort.Search(len(rows), func(i int) bool { return less(pivot, rows[i]) }):]
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[limit-1]
+			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+		}
+		res.Rows = rows
+		return res
+	}
+	visit := func(o *semantics.Obj) bool {
+		if !set.has(o.Slot) {
+			return true
+		}
+		if len(res.Rows) == limit {
+			last := res.Rows[limit-1]
+			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID}
+			return false
+		}
+		res.Rows = append(res.Rows, o)
+		return true
+	}
+	if after == nil {
+		ix.ordered.Ascend(visit)
+		return res
+	}
+	pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
+	ix.ordered.AscendGreaterOrEqual(pivot, func(o *semantics.Obj) bool {
+		return !less(pivot, o) || visit(o) // skip the cursor row itself
+	})
+	return res
+}
+
+type errorCluster struct {
+	text  string
+	count int
+	kinds map[string]int
+}
+
+// ErrorCluster is one failure and how many resources share it.
+type ErrorCluster struct {
+	ID      string         `json:"id"`
+	Message string         `json:"message"`
+	Count   int            `json:"count"`
+	Kinds   map[string]int `json:"kinds"`
+}
+
+// Errors returns the failures unhealthy resources report, most common first,
+// with the number of clusters there are in all. The counts are maintained as
+// objects change, so this costs the number of distinct failures, not the
+// number of objects.
+func (ix *Index) Errors(limit int) ([]ErrorCluster, int) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	out := make([]ErrorCluster, 0, len(ix.errors))
+	for id, c := range ix.errors {
+		out = append(out, ErrorCluster{ID: id, Message: c.text, Count: c.count})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].ID < out[j].ID
+	})
+	total := len(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	for i := range out {
+		out[i].Kinds = map[string]int{}
+		for k, n := range ix.errors[out[i].ID].kinds {
+			out[i].Kinds[k] = n
+		}
+	}
+	return out, total
+}
+
+// Revision changes whenever anything in the index does.
+func (ix *Index) Revision() uint64 { return ix.rev.Load() }
+
+// Count returns how many objects match, and how many of those are not healthy.
+func (ix *Index) Count(q query.Query) (total, unready int) {
+	res := ix.Query(q, nil, 0)
+	return res.Total, res.Total - res.Facets["state"]["healthy"]
+}
+
+// Find resolves a reference made by from, the way a tree does.
+func (ix *Index) Find(from *semantics.Obj, r semantics.Ref) (*semantics.Obj, bool) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	o := ix.resolve(from, r)
+	return o, o != nil
+}
+
+// Select returns up to limit matching objects, in list order.
+func (ix *Index) Select(q query.Query, limit int) []*semantics.Obj {
+	return ix.Query(q, nil, limit).Rows
+}
+
+// KindByID returns one catalog entry.
+func (ix *Index) KindByID(id string) (Kind, bool) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	e, ok := ix.kinds[id]
+	if !ok {
+		return Kind{}, false
+	}
+	return e.Kind, true
+}

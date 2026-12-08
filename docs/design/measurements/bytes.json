@@ -1,0 +1,62 @@
+{
+  "composites_and_claims": {
+    "sample": 1449,
+    "json_full": {
+      "mean": 4720,
+      "p50": 4745,
+      "p95": 7577,
+      "max": 8223
+    },
+    "json_without_managed_fields": {
+      "mean": 3863,
+      "p50": 3876,
+      "p95": 6645,
+      "max": 7326
+    },
+    "json_stripped": {
+      "mean": 3863,
+      "p50": 3876,
+      "p95": 6645,
+      "max": 7326
+    },
+    "json_projection": {
+      "mean": 3110,
+      "p50": 3120,
+      "p95": 5772,
+      "max": 6652
+    },
+    "heap_unstructured_full": 23238,
+    "heap_unstructured_stripped": 16973,
+    "heap_projection": 2462
+  },
+  "managed_resources": {
+    "sample": 3000,
+    "json_full": {
+      "mean": 19888,
+      "p50": 17986,
+      "p95": 35279,
+      "max": 52177
+    },
+    "json_without_managed_fields": {
+      "mean": 15565,
+      "p50": 13957,
+      "p95": 28118,
+      "max": 40940
+    },
+    "json_stripped": {
+      "mean": 1193,
+      "p50": 1135,
+      "p95": 1552,
+      "max": 1613
+    },
+    "json_projection": {
+      "mean": 826,
+      "p50": 770,
+      "p95": 1175,
+      "max": 1228
+    },
+    "heap_unstructured_full": 77038,
+    "heap_unstructured_stripped": 5556,
+    "heap_projection": 744
+  }
+}

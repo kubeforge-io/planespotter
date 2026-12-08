@@ -1,0 +1,20 @@
+{
+  "nodes": 50025,
+  "edges": 48285,
+  "subtree_nodes": 2001,
+  "memory": {
+    "build_ms": 36.16,
+    "flip_us": 0.03,
+    "subtree_ms": 1.55,
+    "deepest_failure_us": 12.19,
+    "footprint_mib": 3.2
+  },
+  "sqlite": {
+    "build_ms": 360.34,
+    "flip_us": 157.18,
+    "flip_batched_us": 102.09,
+    "subtree_ms": 12.25,
+    "deepest_failure_us": 7481.5,
+    "footprint_mib": 3.43
+  }
+}

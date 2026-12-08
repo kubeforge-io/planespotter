@@ -1,0 +1,199 @@
+// Package api serves the HTTP API and the UI. Every route is a read.
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/kubeforge-io/planespotter/internal/index"
+	"github.com/kubeforge-io/planespotter/internal/query"
+	"github.com/kubeforge-io/planespotter/internal/semantics"
+)
+
+const (
+	defaultLimit = 100
+	maxLimit     = 500
+)
+
+// Info is fixed for the life of the process.
+type Info struct {
+	Version string `json:"version"`
+	Cluster string `json:"cluster"` // kubeconfig context, or empty in-cluster
+}
+
+// New returns the handler for everything Planespotter serves.
+// c reads full objects and events on request; it may be nil, and then those
+// views say they are unavailable.
+func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, struct {
+			Info
+			index.Status
+		}{info, ix.Status()})
+	})
+	mux.HandleFunc("/api/v1/kinds", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"kinds": ix.Kinds()})
+	})
+	mux.HandleFunc("/api/v1/objects", func(w http.ResponseWriter, r *http.Request) { objects(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}", func(w http.ResponseWriter, r *http.Request) { object(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/tree", func(w http.ResponseWriter, r *http.Request) { tree(ix, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/yaml", func(w http.ResponseWriter, r *http.Request) { rawYAML(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/objects/{uid}/events", func(w http.ResponseWriter, r *http.Request) { events(ix, c, w, r) })
+	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) { overview(ix, w, r) })
+	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) { packages(ix, w, r) })
+	mux.HandleFunc("/api/v1/apis", func(w http.ResponseWriter, r *http.Request) { apis(ix, w, r) })
+	mux.HandleFunc("/api/v1/errors", func(w http.ResponseWriter, r *http.Request) { errorClusters(ix, w, r) })
+	mux.HandleFunc("/api/v1/stream", func(w http.ResponseWriter, r *http.Request) { stream(ix, w, r) })
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "no such endpoint")
+	})
+	mux.Handle("/", spa(ui))
+	return readOnly(headers(mux))
+}
+
+// readOnly rejects every method that could change something, before any
+// routing: there is no handler a write could reach.
+func readOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, http.StatusMethodNotAllowed, "Planespotter is read-only")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type row struct {
+	UID        string `json:"uid"`
+	Role       string `json:"role"`
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Ready      string `json:"ready"`
+	Synced     string `json:"synced"`
+	Summary    string `json:"summary,omitempty"`
+	Created    int64  `json:"created"`
+	// Since is when the condition that decides its health last changed.
+	Since  int64 `json:"since,omitempty"`
+	Paused bool  `json:"paused,omitempty"`
+	// Error names the failure this resource shares with others, if any.
+	Error string `json:"error,omitempty"`
+}
+
+func tri(c *semantics.Cond) string {
+	switch {
+	case c == nil:
+		return ""
+	case c.Status > 0:
+		return "True"
+	case c.Status == 0:
+		return "False"
+	}
+	return "Unknown"
+}
+
+func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query()
+	q, err := query.Parse(p.Get("q"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit := defaultLimit
+	if s := p.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "limit must be a positive number")
+			return
+		}
+		limit = min(n, maxLimit)
+	}
+	var after *index.Cursor
+	if s := p.Get("cursor"); s != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(s)
+		after = &index.Cursor{}
+		if err != nil || json.Unmarshal(raw, after) != nil {
+			writeError(w, http.StatusBadRequest, "cursor is not valid")
+			return
+		}
+	}
+	res := ix.Query(q, after, limit)
+	out := struct {
+		Query  string                    `json:"query"`
+		Total  int                       `json:"total"`
+		Rows   []row                     `json:"rows"`
+		Facets map[string]map[string]int `json:"facets"`
+		Next   string                    `json:"nextCursor,omitempty"`
+	}{Query: q.String(), Total: res.Total, Rows: make([]row, 0, len(res.Rows)), Facets: res.Facets}
+	for _, o := range res.Rows {
+		out.Rows = append(out.Rows, toRow(o))
+	}
+	if res.Next != nil {
+		raw, _ := json.Marshal(res.Next)
+		out.Next = base64.RawURLEncoding.EncodeToString(raw)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// spa serves the built UI, and index.html for any path that is not a file so
+// deep links load the application.
+func spa(ui fs.FS) http.Handler {
+	files := http.FileServerFS(ui)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if _, err := fs.Stat(ui, name); err != nil {
+			page, err := fs.ReadFile(ui, "index.html")
+			if err != nil {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.Write([]byte("The UI is not built into this binary. Run `make ui build`. The API is at /api/v1/.\n"))
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(page)
+			return
+		}
+		if strings.HasPrefix(name, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

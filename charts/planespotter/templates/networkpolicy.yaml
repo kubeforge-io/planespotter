@@ -1,0 +1,25 @@
+{{- if .Values.networkPolicy.enabled }}
+# Inbound only. Traffic from the node itself, which is how kubelet probes and
+# kubectl port-forward arrive, is not subject to NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "planespotter.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "planespotter.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "planespotter.selectorLabels" . | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - port: http
+          protocol: TCP
+      from:
+        # The replicas forward requests to whichever of them leads.
+        - podSelector:
+            matchLabels: {{- include "planespotter.selectorLabels" . | nindent 14 }}
+        {{- with .Values.networkPolicy.ingressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}

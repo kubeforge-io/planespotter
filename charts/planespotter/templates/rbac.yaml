@@ -1,0 +1,94 @@
+{{- if .Values.rbac.create }}
+# Everything here is get, list and watch. The verbs are fixed in this
+# template: values can add what is read, never how.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "planespotter.clusterName" . }}
+  labels: {{- include "planespotter.labels" . | nindent 4 }}
+rules:
+  # CustomResourceDefinitions say which kinds exist.
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  {{- if .Values.rbac.events }}
+  # Events are what the Events tab of a resource shows.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+  {{- range .Values.rbac.extraRules }}
+  {{- if or (has "secrets" .resources) (has "*" .resources) }}
+  {{- fail "rbac.extraRules must name resources, and must not include secrets" }}
+  {{- end }}
+  - apiGroups: {{ toJson .apiGroups }}
+    resources: {{ toJson .resources }}
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "planespotter.clusterName" . }}
+  labels: {{- include "planespotter.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "planespotter.clusterName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "planespotter.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- with .Values.rbac.crossplaneViewRole }}
+---
+# Read access to every Crossplane kind, maintained by Crossplane itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "planespotter.clusterName" $ }}-crossplane-view
+  labels: {{- include "planespotter.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "planespotter.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- if gt (int .Values.replicaCount) 1 }}
+---
+# The one write Planespotter makes: a Lease in its own namespace, so replicas
+# can agree which of them watches the cluster. Not rendered for one replica.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "planespotter.leaseName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "planespotter.labels" . | nindent 4 }}
+rules:
+  # RBAC cannot restrict create by name; get and update are restricted.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: [{{ include "planespotter.leaseName" . | quote }}]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "planespotter.leaseName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "planespotter.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "planespotter.leaseName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "planespotter.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,78 @@
+# The interface
+
+How the pages are built, and why. The code is `ui/src`; the whole visual system is `ui/src/app.css` and `ui/src/parts.tsx`.
+
+## Three readers
+
+Every view was reviewed three times, once for each of the people who have to be satisfied by it.
+
+| Reader | Asks | What it led to |
+| --- | --- | --- |
+| UX designer | Can someone get from "something is wrong" to the cause without knowing where to look? | Overview leads with platform problems, because one broken provider explains a thousand broken resources. An object's page reads in the order it is debugged: state, conditions, what it hangs together with in Crossplane, then the object. The open tab is in the address. `/` reaches the filter. |
+| UI designer | Does the same thing look the same everywhere, and does every column fit what it holds? | One stylesheet of tokens. A state is always a dot and a word; a count is always a total and how many are not ready; a time is always relative with the exact moment on hover. Every table declares its column widths. |
+| Platform engineer | Is what I need to act on here, exact, and copyable? | Kind is shown with its API group, since `Bucket` exists in every provider. Lists show how long a resource has been not ready, not only its age. Package versions are split from their repository. Condition messages are shown whole. YAML has line numbers and the `kubectl` command that fetches the same object. |
+
+## Rules
+
+- **Quiet when well, loud when not, in lists.** A healthy row is a green dot and grey words; `True` sits on the same chip as `False`, in grey, so the two line up and only `False` is filled with colour. Red, bold and filled chips are spent only on what is wrong, so on a page of a hundred rows the eye lands on the three that matter. This is what gives a dense page its structure.
+- **Colour means state.** Green, red and amber are used for health and nothing else. Links are the one other colour.
+- **Three kinds of text, three looks.** Prose is the sans face. Names and other identifiers that are compared character by character or copied (names, groups, images) are monospace. Enums, values from a fixed set the API defines (`True`, `Namespaced`, `Warning`, `v1beta1`, a condition's reason), are monospace and, where they stand as a value of a field, sit on a chip. A reader can tell at a glance whether a word is a name someone chose, a value Kubernetes defines, or a sentence.
+- **Three levels of heading and no more.** The page title, section titles with a one-line hint beside them, and small-caps field labels.
+- **One line per row.** A cell truncates and carries its full text as a tooltip. The exceptions are messages, which wrap under their row at full width, because provider errors are long and a narrow column turns them into a ribbon.
+- **Tables do not squeeze.** Each has a minimum width and scrolls sideways on its own below it.
+- **Empty is shown as empty.** A dash for a field that has no value, so a blank cell never means "not loaded".
+- **Tabs switch what is shown, segments switch how.** YAML and Events are tabs; Graph and Tree are a segment.
+
+## Every page opens the same way
+
+A verdict, then the totals, then the detail. The verdict is one sentence in a card with a tick or an exclamation mark: "All 7 packages healthy", "1 of 12 APIs cannot be served", "1,244 resources report 8 distinct errors". Under it sit headline tiles, and under those the table. An object's page follows the same shape: its verdict is its state, its facts sit in the card, and a composite shows how many of the resources it composes are ready.
+
+The resource list is the exception in size only: it is a working surface, so its verdict is one line above the table, and the filter counts beside it carry a faint bar each so the shape of the data shows before a filter is chosen.
+
+Where a table has a count of resources per row (managed resources per provider, composites per API), the cell is a bar with its figures: length is the row against the largest, red is the part not ready.
+
+## Charts
+
+Charts are on Overview, where the question is "how much, and where", and nowhere a number in a table already answers it. The page has to be worth opening on a good day too, so it shows what exists and where it lives, not only what is broken.
+
+- **The verdict** leads: one sentence, and one tall bar of every resource split into healthy, unhealthy and other, each part labelled with its share.
+- **Headline tiles** for the three workload totals and packages: the number, a bar, and the share not ready in words.
+- **Three cuts of the same resources**: managed resources by provider, composites by API, everything by namespace. One row per name, bars on one scale so length is how much there is, with the part that is not ready in red. Sorted by size.
+- **Ranked bars** under each count in the errors table.
+
+"Quiet when well" is a rule for lists, where the job is to find the exception. A chart's job is to show the whole, so here healthy is green and present, and a healthy cluster is a green page with real numbers on it instead of an empty one.
+
+The three chart colours (`--c-ok`, `--c-bad`, `--c-warn`) were checked for separation under colour-blind simulation in both light and dark, and are separate from the text colours for the same states, which are tuned for reading. Every bar has its figures in words beside it, and segments are separated by a gap, so nothing depends on colour alone.
+
+There is no cluster-wide node graph. The graph of one composite and what it composes stays where it is useful, on that composite's page.
+
+## Column widths
+
+`Table` takes `cols`: a number is pixels, a string is any CSS width, and `0` takes what remains. Fixed pixel widths go to columns whose content has a known size (state, True/False, ages, counts). One column per table is `0`, and it is the one whose content varies most. Adding a column means deciding its width; there is no default.
+
+## The graph
+
+The graph of one composite resource is a window onto a drawing that is often
+larger than the screen (`ui/src/Viewport.tsx`). It moves the way a page does,
+so nothing has to be learned:
+
+| Input | Effect |
+|---|---|
+| Wheel, two-finger scroll | Move. Shift turns a vertical wheel sideways. |
+| Drag | Move. A drag that ends on a node does not select it. |
+| Ctrl or Cmd + wheel, trackpad pinch | Zoom about the pointer, 10% to 200%. |
+| `+` `-` `1` `0`, arrow keys | Zoom, actual size, fit, move (when the graph has focus). |
+| Map in the corner | Click or drag to jump. Shown only when the drawing does not fit. |
+| Next not ready | Selects the next resource that is not ready and centres it. |
+
+Three rules keep it from getting in the way:
+
+- The wheel is never trapped. While part of the graph is still off screen the
+  page scrolls; once the graph cannot move further the page scrolls on.
+- It opens at actual size on the root, never zoomed to fit: a graph of 100
+  resources fitted to the screen cannot be read.
+- Below 40% names are dropped and nodes are filled with their state colour,
+  so a fitted graph still shows where the red is.
+
+The view is not kept in the address: selection is what gets shared, not a
+pan position. Touch pinch is not handled.

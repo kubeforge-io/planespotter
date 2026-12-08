@@ -1,0 +1,3 @@
+churning 46494 leaves at 200.0 changes/s for 1m40s
+sent 17912 changes (179.1/s), 0 failed, 1681 dropped
+write round trip: p50 282ms, p95 706ms, p99 898ms

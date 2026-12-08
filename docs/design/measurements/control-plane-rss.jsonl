@@ -1,0 +1,6 @@
+{"when":"restarted, before any list (GOGC=30)","process":"etcd","rss_mib":1479}
+{"when":"restarted, before any list (GOGC=30)","process":"kube-apiserver","rss_mib":316}
+{"when":"after first full sync (GOGC=30)","process":"etcd","rss_mib":1532}
+{"when":"after first full sync (GOGC=30)","process":"kube-apiserver","rss_mib":5528}
+{"when":"after full sync (GOGC=100)","process":"etcd","rss_mib":1602}
+{"when":"after full sync (GOGC=100)","process":"kube-apiserver","rss_mib":8150}

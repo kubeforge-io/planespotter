@@ -1,0 +1,10 @@
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+*.gob
+*.kubeconfig
+loadgen-index.jsonl
+/bin/
+/internal/ui/dist/*
+!/internal/ui/dist/.gitkeep

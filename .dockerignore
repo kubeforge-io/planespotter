@@ -1,0 +1,7 @@
+.git
+bin
+hack
+docs
+charts
+ui/node_modules
+internal/ui/dist
