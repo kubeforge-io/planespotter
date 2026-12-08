@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,10 @@ type fake struct {
 	forbidden map[string]bool
 	events    map[string]chan map[string]any
 	methods   map[string]int
+	// down makes every request fail and ends open watches, as an API
+	// server that is restarting does. hits counts requests per path.
+	down atomic.Bool
+	hits map[string]int
 }
 
 func crdObj(group, kind, plural, category string) map[string]any {
@@ -52,6 +57,15 @@ func mr(kind, name, uid, ready string) map[string]any {
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.methods[r.Method]++
+	if f.hits != nil {
+		f.hits[r.URL.Path]++
+	}
+	f.mu.Unlock()
+	if f.down.Load() {
+		http.Error(w, `{"message":"the server is currently unable to handle the request"}`, http.StatusServiceUnavailable)
+		return
+	}
+	f.mu.Lock()
 	items, ok := f.lists[r.URL.Path]
 	denied := f.forbidden[r.URL.Path]
 	ch := f.events[r.URL.Path]
@@ -83,11 +97,17 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // the follower resumes with a plain watch
 	}
 	w.(http.Flusher).Flush()
+	gone := time.NewTicker(2 * time.Millisecond)
+	defer gone.Stop()
 	for {
 		select {
 		case ev := <-ch:
 			enc.Encode(ev)
 			w.(http.Flusher).Flush()
+		case <-gone.C:
+			if f.down.Load() {
+				panic(http.ErrAbortHandler) // drop the connection mid-stream
+			}
 		case <-r.Context().Done():
 			return
 		}
@@ -200,5 +220,58 @@ func TestRoleOfACRD(t *testing.T) {
 		if got := tc.c.role(); got != tc.want {
 			t.Errorf("%s: role %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// While the API server is down a kind is asked for less and less often,
+// and when it is back the watch continues without listing again.
+func TestOutageBacksOffAndRecovers(t *testing.T) {
+	const crds = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
+	const buckets = "/apis/aws.example.org/v1/buckets"
+	f := &fake{t: t, streaming: true, methods: map[string]int{}, hits: map[string]int{},
+		lists: map[string][]map[string]any{
+			crds:    {crdObj("aws.example.org", "Bucket", "buckets", "managed")},
+			buckets: {mr("Bucket", "a", "u-a", "True")},
+		},
+		events: map[string]chan map[string]any{crds: make(chan map[string]any), buckets: make(chan map[string]any)},
+	}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix := index.New()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const retry = 20 * time.Millisecond
+	go New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Retry: retry}).Run(ctx)
+	wait(t, "ready", func() bool { return ix.Status().State == "ready" })
+	hits := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.hits[buckets]
+	}
+	before := hits()
+
+	f.down.Store(true)
+	wait(t, "the kind to be reported as failing", func() bool { return ix.Status().Kinds["failed"] == 1 })
+	// What was read stays served, and the index does not turn unready.
+	if st := ix.Status(); st.Objects != 1 || st.State != "ready" {
+		t.Fatalf("during the outage: %+v", st)
+	}
+	// 30 times the first delay. Without backoff that is some 25 attempts;
+	// doubling from 20ms allows 5 (at 0, 20, 60, 140 and 300ms, plus jitter).
+	time.Sleep(30 * retry)
+	if n := hits() - before; n > 8 {
+		t.Errorf("%d requests for one kind in %v of outage: the retries do not back off", n, 30*retry)
+	}
+
+	f.down.Store(false)
+	wait(t, "the kind to be followed again", func() bool { return ix.Status().Kinds["synced"] == 1 })
+	f.events[buckets] <- map[string]any{"type": "ADDED", "object": mr("Bucket", "b", "u-b", "True")}
+	wait(t, "an event after the outage", func() bool { _, ok := ix.Get("u-b"); return ok })
+	if _, ok := ix.Get("u-a"); !ok {
+		t.Error("what was known before the outage is gone")
 	}
 }

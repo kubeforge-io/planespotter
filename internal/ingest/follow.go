@@ -35,6 +35,9 @@ type sink[T any] interface {
 	synced()
 	// failed reports an error; follow keeps retrying unless it returns.
 	failed(err error)
+	// resumed says the watch is being read again after a failure, from
+	// where it stopped: nothing was missed and nothing has to be listed.
+	resumed()
 }
 
 type follower[T any, P interface {
@@ -49,6 +52,26 @@ type follower[T any, P interface {
 	// them learns that streaming lists are not supported, none tries again.
 	streaming *atomic.Bool
 	sink      sink[T]
+	// retry is the first delay after a failure; it doubles from there.
+	// Zero means one second.
+	retry time.Duration
+	// delay is the wait before the next attempt, and failing whether the
+	// last attempt failed. Only run and what it calls touch them.
+	delay   time.Duration
+	failing bool
+}
+
+// maxRetry bounds the delay between attempts for anything but a refusal.
+const maxRetry = time.Minute
+
+// reached records that the API server answered: the next failure starts
+// from the shortest delay again, and a watch that had failed is back.
+func (f *follower[T, P]) reached(watching bool) {
+	f.delay = f.retry
+	if f.failing && watching {
+		f.sink.resumed()
+	}
+	f.failing = false
 }
 
 type listOf[T any] struct {
@@ -73,16 +96,24 @@ var errResync = errors.New("watch expired")
 // run follows the resource until the context ends or the resource is gone.
 // It never lists on a timer: after the first sync it only reads its watch,
 // and lists again only when the API server says the watch cannot resume.
+//
+// A failure is retried after a delay that doubles each time and starts over
+// only once the API server has answered. While it is down, each kind asks
+// less and less often, not once a second for as long as it lasts.
 func (f *follower[T, P]) run(ctx context.Context) {
-	backoff := time.Second
+	if f.retry <= 0 {
+		f.retry = time.Second
+	}
+	f.delay = f.retry
 	rv := ""
 	for ctx.Err() == nil {
 		var err error
 		if rv == "" {
-			rv, err = f.sync(ctx)
+			if rv, err = f.sync(ctx); err == nil {
+				f.reached(false)
+			}
 		}
 		if err == nil {
-			backoff = time.Second
 			rv, err = f.watch(ctx, rv, false)
 		}
 		switch {
@@ -102,15 +133,17 @@ func (f *follower[T, P]) run(ctx context.Context) {
 			continue
 		}
 		f.sink.failed(err)
+		f.failing = true
+		wait := f.delay
 		if kube.IsStatus(err, http.StatusForbidden) {
-			backoff = 5 * time.Minute // RBAC rarely changes; ask again, but seldom
+			wait = 5 * time.Minute // RBAC rarely changes; ask again, but seldom
 		}
 		select {
-		case <-time.After(backoff + time.Duration(rand.Int63n(int64(backoff)/2+1))):
+		case <-time.After(wait + time.Duration(rand.Int63n(int64(wait)/2+1))):
 		case <-ctx.Done():
 			return
 		}
-		backoff = min(backoff*2, 5*time.Minute)
+		f.delay = min(f.delay*2, maxRetry)
 	}
 }
 
@@ -198,6 +231,9 @@ func (f *follower[T, P]) watch(ctx context.Context, rv string, initial bool) (st
 		return rv, err
 	}
 	defer resp.Body.Close()
+	if !initial {
+		f.reached(true)
+	}
 	dec := json.NewDecoder(resp.Body)
 	for {
 		var ev eventOf[T]

@@ -46,6 +46,9 @@ type kindEntry struct {
 	objs  map[string]*semantics.Obj // by UID
 	epoch int                       // bumped at each full sync
 	seen  map[string]int            // UID -> epoch it was last listed in
+	// listed is set once a full sync has completed: from then on the index
+	// holds this kind, however stale, and a later sync only refreshes it.
+	listed bool
 }
 
 // Index is safe for concurrent use.
@@ -155,7 +158,10 @@ func (ix *Index) BeginSync(id string) {
 	defer ix.mu.Unlock()
 	if e, ok := ix.kinds[id]; ok {
 		e.epoch++
-		if e.State != KindSynced {
+		// Only a first sync is "syncing". Listing a kind again, after a
+		// watch expired or failed, must not make the whole index look
+		// unready: what it holds of the kind is still served meanwhile.
+		if !e.listed {
 			e.State, e.Error = KindSyncing, ""
 		}
 	}
@@ -176,7 +182,7 @@ func (ix *Index) EndSync(id string) {
 			ix.remove(e, uid)
 		}
 	}
-	e.State, e.Error = KindSynced, ""
+	e.State, e.Error, e.listed = KindSynced, "", true
 }
 
 // Put adds or replaces an object.
