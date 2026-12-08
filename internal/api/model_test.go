@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -227,6 +229,17 @@ func TestPackagesApisOverview(t *testing.T) {
 	}
 	if _, ok := seen["Operations"]; ok {
 		t.Error("overview lists Operations though the cluster has none")
+	}
+	// The replica bucket names a provider config that does not exist.
+	var miss struct {
+		Missing []struct {
+			What, Name, Detail string
+			Count              int
+		}
+	}
+	get(t, s.URL+"/api/v1/overview", &miss)
+	if len(miss.Missing) != 1 || miss.Missing[0].What != "Provider config" || miss.Missing[0].Name != "gone" || miss.Missing[0].Count != 1 {
+		t.Errorf("missing = %+v", miss.Missing)
 	}
 }
 
@@ -463,13 +476,39 @@ func TestCompositionRevisions(t *testing.T) {
 		}
 	}
 
+	// What is pointed at and does not exist is added up for the overview.
+	xr("orphan", "db-bbb", "", semantics.Unhealthy)
+	orphan, _ := ix.Get("orphan")
+	orphan.Composition = "nope" // set after Put would not reindex: put it again
+	ix.Put("xdbs", orphan)
+	comp, _ := ix.Get("comp")
+	comp.Core.Functions = []semantics.Step{{Name: "render", Function: "function-gone"}}
+	var ov struct {
+		Missing []struct {
+			What, Name, Query, By, UID string
+			Count, Unready             int
+		}
+	}
+	get(t, s.URL+"/api/v1/overview", &ov)
+	got := []string{}
+	for _, m := range ov.Missing {
+		got = append(got, fmt.Sprintf("%s %s x%d by %s", m.What, m.Name, m.Count, m.By))
+	}
+	want := []string{"Composition nope x1 by composites", "Composition revision db-000 x1 by composites", "Function function-gone x1 by compositions"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("missing = %q\n       want %q", got, want)
+	}
+	if ov.Missing[2].UID != "comp" || ov.Missing[0].Query != "composition:nope" || ov.Missing[0].Unready != 1 {
+		t.Errorf("missing = %+v", ov.Missing)
+	}
+
 	// And the list can be cut by revision.
 	var page struct {
 		Total  int
 		Facets map[string]map[string]int
 	}
 	get(t, s.URL+"/api/v1/objects?q=composition:db+revision:db-aaa", &page)
-	if page.Total != 2 || page.Facets["revision"]["db-bbb"] != 2 {
+	if page.Total != 2 || page.Facets["revision"]["db-bbb"] != 3 {
 		t.Errorf("revision:db-aaa selects %d; revision facet %v", page.Total, page.Facets["revision"])
 	}
 }
