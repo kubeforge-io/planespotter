@@ -8,7 +8,7 @@ A read-only web UI for Crossplane that runs in your cluster. It answers the thre
 
 Plane spotters watch and log aircraft without ever touching them. Planespotter treats your control plane the same way: it never creates, changes or deletes anything, and it never reads Secrets.
 
-![The overview: how much of the control plane is ready, platform problems first, health by provider, API and namespace](docs/images/overview.png)
+![The overview: how much of the control plane is ready, a map of what runs by provider, kind, API or namespace, the platform's six checks, and the last day of changes](docs/images/overview.png)
 
 - [A look](#a-look)
 - [Install](#install)
@@ -24,7 +24,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 
 | Page | What it shows |
 | --- | --- |
-| Overview | How much of the cluster is ready, platform problems first, health by provider, API and namespace, the most common errors |
+| Overview | How much of the cluster is ready, a map of what runs where every tile opens the list behind it, six platform checks, the last 24 hours of changes, the most common errors |
 | Resources | Every Crossplane resource with its health. Grouped the way Crossplane groups them: claims, composites, managed resources, provider configs, packages, API definitions. The filter suggests what it can filter on as you type, and the values each key has |
 | APIs | Every CompositeResourceDefinition, the compositions behind it, and how many composites and claims use it |
 | Packages | Providers, functions and configurations, with the kinds and resources each provider answers for |

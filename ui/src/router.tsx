@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type AnchorHTMLAttributes, type ReactNode } from "react";
 
 // A router small enough to read: paths are /, and /o/<uid>.
 const listeners = new Set<() => void>();
@@ -41,13 +41,11 @@ export function usePath(): string {
   return path;
 }
 
-export function Link({ to, children, className, title, style }: { to: string; children: ReactNode; className?: string; title?: string; style?: CSSProperties }) {
+export function Link({ to, children, ...rest }: { to: string; children: ReactNode } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "onClick">) {
   return (
     <a
+      {...rest}
       href={to}
-      className={className}
-      title={title}
-      style={style}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();

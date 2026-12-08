@@ -223,6 +223,9 @@ export interface Overview {
   errorTotal: number;
   unreadable: Unreadable[];
   missing: Missing[] | null;
+  // The last day by the hour, the most recent hour last: how many
+  // resources became healthy and unhealthy in each.
+  changes: { healthy: number[]; unhealthy: number[] };
 }
 
 const enc = encodeURIComponent;

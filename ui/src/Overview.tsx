@@ -1,131 +1,101 @@
-import { getApis, getFacets, getOverview, getPackages, listPath, NOT_READY, notReady, type Count, type OverviewLine, type Row, type Unreadable } from "./api";
-import { ErrorTable } from "./Errors";
-import { Bar, Copy, Hero, ObjectLink, rowGo, Section, SplitBar, Table, Tile } from "./parts";
+import { useState } from "react";
+import { getApis, getFacets, getOverview, getPackages, listPath, notReady, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable } from "./api";
+import { Copy, Hero, rowGo, Section, SplitBar, Table } from "./parts";
 import { Link } from "./router";
+import { GROUPS, TileMap, useWidth, type Group } from "./TileMap";
 import { useLive } from "./useLive";
 
 const sum = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
 
 // Overview answers the first question: is the control plane well, and if
-// not, where. It also has to be worth opening when everything is well, so
-// it shows what there is and where it lives, not only what is broken: one
-// verdict, the totals, then the same resources cut by provider, by API and
-// by namespace, and last what the unhealthy ones report.
+// not, where. It is laid out the same either way, so nothing moves when
+// something breaks: a verdict with the totals, a map of what runs, the six
+// things everything else is built on, a day of changes and what the
+// resources that are not ready report. Each part is worth reading when all
+// is well, and each leads to the list behind it.
 export function Overview() {
   const { data, error } = useLive(getOverview);
   const pk = useLive(getPackages).data;
   const ap = useLive(getApis).data;
   const all = useLive((s) => getFacets("", s)).data;
-  const unwell = useLive((s) => getFacets(NOT_READY, s)).data;
+  const [by, setBy] = useState<Group>(() => {
+    const g = new URLSearchParams(location.search).get("by") as Group;
+    return GROUPS.includes(g) ? g : "provider";
+  });
   if (error && !data) return <p className="error">{error}</p>;
-  if (!data) return <p className="empty">Loading</p>;
+  if (!data || !all) return <p className="empty">Loading</p>;
 
-  const attention: { o: Row; what: string; why: string }[] = [];
-  for (const p of pk?.packages ?? []) {
-    if (p.state === "unhealthy") attention.push({ o: p, what: `${p.kind} not healthy`, why: p.summary ?? "" });
-  }
-  for (const a of ap?.apis ?? []) {
-    if (a.established !== "True") attention.push({ o: a, what: "Definition not established", why: a.summary ?? "" });
-    else if (a.compositions.length === 0)
-      attention.push({ o: a, what: "API without a composition", why: `No composition is for ${a.xrKind}, so its ${a.composites.total} composites have nothing to render them` });
-  }
-  // What resources point at that does not exist is a platform problem too:
-  // one missing provider config is why a thousand resources cannot be
-  // reconciled, and each of them only says so on its own page.
-  const missing = data.missing ?? [];
-  const problems = attention.length + missing.length;
+  const checks = platformChecks(data, pk?.packages ?? [], ap?.apis ?? []);
+  const failing = checks.filter((c) => c.bad.length > 0).length;
   const line = (label: string) => data.workload.find((l) => l.label === label);
   const packages = pk?.packages ?? [];
+  const unwell = packages.filter((p) => p.state === "unhealthy").length;
 
-  const states = all?.facets.state ?? {};
-  const total = sum(states);
-  const unhealthy = states.unhealthy ?? 0;
-
-  const providers = packages.filter((p) => p.kind === "Provider" && p.managed.total > 0).sort((a, b) => b.managed.total - a.managed.total);
-  const apis = (ap?.apis ?? []).filter((a) => a.composites.total > 0).sort((a, b) => b.composites.total - a.composites.total);
-  const namespaces = Object.entries(all?.facets.namespace ?? {})
-    .filter(([ns]) => ns !== "")
-    .map(([ns, n]) => ({ ns, c: { total: n, unready: unwell?.facets.namespace?.[ns] ?? 0 } }))
-    .sort((a, b) => b.c.total - a.c.total);
-
-  const tone = problems > 0 ? "bad" : unhealthy > 0 ? "warn" : "ok";
+  const states = all.facets.state ?? {};
+  const whole = sum(states);
+  const unready = (states.unhealthy ?? 0) + (states.unknown ?? 0);
+  const active = whole - (states.inactive ?? 0) - (states.deleting ?? 0);
+  const tone = failing > 0 ? "bad" : unready > 0 ? "warn" : "ok";
 
   return (
-    <div className="page">
+    <div className="page overview">
       <Hero
         tone={tone}
-        title={problems > 0 ? `${problems} platform ${problems === 1 ? "problem" : "problems"}` : unhealthy > 0 ? "Platform healthy, some resources are not" : "Control plane healthy"}
-        sub={
-          problems > 0
-            ? "Start below with platform health: a broken package or definition is usually the cause of what follows."
-            : unhealthy > 0
-              ? `Every package and definition is working. ${unhealthy.toLocaleString()} resources report a problem of their own.`
-              : `Every package and definition is working, and all ${total.toLocaleString()} resources are ready.`
+        title={failing > 0 ? `${failing} platform ${failing === 1 ? "check fails" : "checks fail"}` : unready > 0 ? "Platform healthy, some resources are not" : "Control plane healthy"}
+        sub={unready > 0 ? `${unready.toLocaleString()} of ${whole.toLocaleString()} resources are not ready` : `All ${active.toLocaleString()} active resources are ready`}
+        aside={
+          <>
+            {(["Composites", "Managed resources", "Claims"] as const).map((l) => {
+              const x = line(l);
+              return x && x.total > 0 ? <Figure key={l} label={l} value={x.total} to={x.unready ? notReady(x.query) : listPath(x.query)} bad={x.unready ? `${x.unready.toLocaleString()} not ready` : ""} good="all ready" /> : null;
+            })}
+            {packages.length > 0 && <Figure label="Packages" value={packages.length} to="/packages" bad={unwell ? `${unwell} not healthy` : ""} good="all healthy" />}
+            {ap && ap.apis.length > 0 && <Figure label="APIs" value={ap.apis.length} to="/apis" bad="" good={`${ap.apis.reduce((n, a) => n + a.compositions.length, 0)} compositions`} />}
+          </>
         }
       >
-        <SplitBar states={states} noun="resources Crossplane manages or is made of" />
+        <SplitBar states={states} noun="resources" />
       </Hero>
 
-      <div className="tiles">
-        {(["Managed resources", "Composites", "Claims"] as const).map((l) => {
-          const x = line(l);
-          return x ? <Tile key={l} label={l} c={x} to={x.unready ? notReady(x.query) : listPath(x.query)} /> : null;
-        })}
-        {packages.length > 0 && (
-          <Tile label="Packages" c={{ total: packages.length, unready: packages.filter((p) => p.state === "unhealthy").length }} to="/packages" word="not healthy" good="all healthy" />
-        )}
-      </div>
-
-      {problems > 0 && (
-        <Section title="Platform health" hint="Packages and definitions that are not working, and what resources point at that does not exist. Select one to see more">
-          <ul className="attention">
-            {attention.map((a) => (
-              <li key={a.o.uid} {...rowGo(`/o/${a.o.uid}`)}>
-                <span className="what">{a.what}</span>
-                <ObjectLink o={a.o} kind={false} />
-                <span className="why">{a.why}</span>
-              </li>
-            ))}
-            {missing.map((m) => (
-              <li key={`${m.what}/${m.name}/${m.detail ?? ""}`} {...rowGo(m.query ? listPath(m.query) : `/o/${m.uid}`)}>
-                <span className="what">{m.what} does not exist</span>
-                <span className="mono">{m.name}</span>
-                <span className="why">
-                  {m.count.toLocaleString()} {m.count === 1 ? `${m.by.slice(0, -1)} points` : `${m.by} point`} at it
-                  {m.unready > 0 && `, ${m.unready.toLocaleString()} of them not ready`}
-                  {m.detail && `. ${m.detail[0].toUpperCase()}${m.detail.slice(1)}`}
-                </span>
-              </li>
-            ))}
+      <div className="board">
+        <TileMap
+          page={all}
+          by={by}
+          onBy={(g) => {
+            setBy(g);
+            // Kept in the address, so a link to the overview opens the same map.
+            history.replaceState(null, "", g === "provider" ? location.pathname : `?by=${g}`);
+          }}
+        />
+        <section className="panel platform">
+          <header className="sechead">
+            <h3>Platform</h3>
+            <span className="hint">What everything else is built on</span>
+          </header>
+          <ul className="checks">
+            {checks.map((c) => <CheckRow key={c.label} c={c} />)}
           </ul>
-        </Section>
-      )}
-
-      <div className="columns">
-        {providers.length > 0 && (
-          <Section title="By provider" hint="Managed resources">
-            <Meters rows={providers.map((p) => ({ key: p.uid, name: <ObjectLink o={p} kind={false} />, c: p.managed, q: `category:managed provider:${p.name}` }))} />
-          </Section>
-        )}
-        {apis.length > 0 && (
-          <Section title="By API" hint="Composites" aside={apis.length > 8 ? <Link to="/apis">All {apis.length}</Link> : undefined}>
-            <Meters rows={apis.slice(0, 8).map((a) => ({ key: a.uid, name: <ObjectLink o={{ ...a, name: a.xrKind }} kind={false} />, c: a.composites, q: `kind:${a.xrKind} group:${a.group}` }))} />
-          </Section>
-        )}
-        {namespaces.length > 0 && (
-          <Section title="By namespace" hint="All resources" aside={namespaces.length > 8 ? <span className="dim">Largest 8 of {namespaces.length}</span> : undefined}>
-            <Meters rows={namespaces.slice(0, 8).map((n) => ({ key: n.ns, name: <Link to={listPath(`ns:${n.ns}`)} className="mono">{n.ns}</Link>, c: n.c, q: `ns:${n.ns}` }))} />
-          </Section>
-        )}
+        </section>
+        <Day changes={data.changes} />
+        <section className="panel errs">
+          <header className="sechead">
+            <h3>Most common errors</h3>
+            {data.errorTotal > 0 && <span className="aside"><Link to="/errors">All {data.errorTotal.toLocaleString()}</Link></span>}
+          </header>
+          {data.errors.length === 0 ? (
+            <p className="nothing"><i className="dot healthy" />No resource reports an error</p>
+          ) : (
+            <ul>
+              {data.errors.slice(0, 4).map((e) => (
+                <li key={e.id} {...rowGo(listPath(`error:${e.id}`))}>
+                  <Link to={listPath(`error:${e.id}`)} className="n" title="List these resources">{e.count.toLocaleString()}</Link>
+                  <span className="m" title={e.message}>{e.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-
-      <Section
-        title="Most common errors"
-        hint="What unhealthy resources report, identifiers stripped"
-        aside={data.errorTotal > data.errors.length ? <Link to="/errors">All {data.errorTotal} distinct errors</Link> : undefined}
-      >
-        {data.errors.length === 0 ? <p className="allgood">No resource reports an error.</p> : <ErrorTable clusters={data.errors} />}
-      </Section>
 
       <Section title="Platform inventory" hint="What Crossplane runs on">
         <Inventory lines={data.platform} />
@@ -136,36 +106,174 @@ export function Overview() {
   );
 }
 
-// Meters is a list of wholes on one scale: bar length is how many there
-// are against the largest row, and the red part is how many are not ready.
-function Meters({ rows }: { rows: { key: string; name: React.ReactNode; c: Count; q: string }[] }) {
-  const scale = Math.max(...rows.map((r) => r.c.total));
+// Figure is one total in the verdict, with what is wrong with it if anything.
+function Figure({ label, value, to, bad, good }: { label: string; value: number; to: string; bad: string; good: string }) {
   return (
-    <div className="meters">
-      {rows.map((r) => (
-        <Row key={r.key} name={r.name} c={r.c} q={r.q} scale={scale} />
-      ))}
-    </div>
+    <Link to={to} className="figure">
+      <span className="label">{label}</span>
+      <span className="value">{value.toLocaleString()}</span>
+      <span className="foot">{bad ? <b>{bad}</b> : good}</span>
+    </Link>
   );
 }
 
-function Row({ name, c, q, scale }: { name: React.ReactNode; c: Count; q: string; scale: number }) {
+// Check is one of the things the platform is built on. bad lists what is
+// wrong with it, the one that stops the most resources first.
+interface Check {
+  label: string;
+  // good is what the line says when nothing is wrong.
+  good: string;
+  // Each reads "lead name why", the name leading to it.
+  bad: { lead?: string; name: string; why: string; to: string; hit: number }[];
+  // more is where all of them are listed, when there is such a page.
+  more?: string;
+}
+
+// platformChecks is always the same six lines, in the order one breaks the
+// next: packages, then the APIs and compositions built from them, then what
+// resources point at.
+function platformChecks(data: OverviewData, packages: Package[], apis: ApiDef[]): Check[] {
+  const of = (kind: string, label: string): Check => {
+    const mine = packages.filter((p) => p.kind === kind);
+    return {
+      label,
+      good: mine.length ? `${mine.length} healthy` : "none installed",
+      bad: mine.filter((p) => p.state === "unhealthy").map((p) => ({ name: p.name, why: "is not healthy", to: `/o/${p.uid}`, hit: p.managed?.unready ?? 0 })),
+      more: "/packages",
+    };
+  };
+  const compositions = data.platform.find((l) => l.label === "Compositions");
+  const missing = data.missing ?? [];
+  const target = (m: Missing) => (m.query ? listPath(m.query) : `/o/${m.uid}`);
+  const checks: Check[] = [
+    of("Provider", "Providers"),
+    of("Function", "Functions"),
+    of("Configuration", "Configurations"),
+    {
+      label: "APIs",
+      good: apis.length ? `${apis.length} established, each with a composition` : "none defined",
+      bad: apis
+        .filter((a) => a.established !== "True" || a.compositions.length === 0)
+        .map((a) => ({ name: a.xrKind, why: a.established !== "True" ? "is not established" : "has no composition", to: `/o/${a.uid}`, hit: a.composites.unready })),
+      more: "/apis",
+    },
+    {
+      label: "Compositions",
+      good: compositions?.total ? `${compositions.total} valid` : "none defined",
+      bad: [
+        ...(compositions?.unready ? [{ name: `${compositions.unready} of ${compositions.total}`, why: compositions.unready === 1 ? "is not valid" : "are not valid", to: notReady(compositions.query), hit: 0 }] : []),
+        ...missing.filter((m) => m.what === "Function").map((m) => ({ name: m.name, why: "is not installed", to: target(m), hit: m.unready })),
+      ],
+    },
+    {
+      label: "References",
+      good: "Everything resources point at exists",
+      bad: missing.filter((m) => m.what !== "Function").map((m) => ({ lead: m.what, name: m.name, why: "does not exist", to: target(m), hit: m.unready })),
+    },
+  ];
+  for (const c of checks) c.bad.sort((a, b) => b.hit - a.hit);
+  return checks;
+}
+
+// CheckRow is one line, well or not. Wrong, it names the worst and leads to
+// it; the rest open under it, so the panel is six lines until asked.
+function CheckRow({ c }: { c: Check }) {
+  const [open, setOpen] = useState(false);
+  const first = c.bad[0];
+  const hit = c.bad.reduce((n, b) => n + b.hit, 0);
   return (
-    <>
-      <span className="name">{name}</span>
-      <Bar total={c.total} bad={c.unready} scale={scale} />
-      <span className="fig">
-        <Link to={listPath(q)}>{c.total.toLocaleString()}</Link>
-        {c.unready > 0 && (
-          <>
-            {" · "}
-            <Link to={notReady(q)} className="bad">{c.unready.toLocaleString()} not ready</Link>
-          </>
-        )}
-      </span>
-    </>
+    <li className={first ? "bad" : ""}>
+      <i className={`dot ${first ? "unhealthy" : "healthy"}`} />
+      <span className="what">{c.label}</span>
+      {first ? (
+        <span className="say">
+          {first.lead} <Link to={first.to} className="mono">{first.name}</Link> {first.why}
+        </span>
+      ) : (
+        <span className="say dim">{c.good}</span>
+      )}
+      {hit > 0 && <span className="hit" title={`${hit.toLocaleString()} resources behind this are not ready`}>{hit.toLocaleString()}</span>}
+      {c.bad.length > 1 && (
+        <button type="button" className="quiet others" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide" : `and ${c.bad.length - 1} more`}
+        </button>
+      )}
+      {open && (
+        <ul className="rest">
+          {c.bad.slice(1, 9).map((b) => (
+            <li key={b.to + b.name}>
+              <span>{b.lead} <Link to={b.to} className="mono">{b.name}</Link> {b.why}</span>
+              {b.hit > 0 && <span className="hit">{b.hit.toLocaleString()}</span>}
+            </li>
+          ))}
+          {c.bad.length > 9 && <li className="dim">{c.more ? <Link to={c.more}>All {c.bad.length}</Link> : `and ${c.bad.length - 9} more`}</li>}
+        </ul>
+      )}
+    </li>
   );
 }
+
+// Day is the last 24 hours by the hour: how many resources became healthy,
+// drawn up, and how many became unhealthy, drawn down, on one scale. It
+// says whether a problem is fresh or old, and on a quiet day how much the
+// cluster changes. It is read from when each resource got into the state it
+// is in now, so one that changed twice is counted once.
+function Day({ changes }: { changes: OverviewData["changes"] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const up = changes?.healthy ?? [], down = changes?.unhealthy ?? [];
+  const hours = up.length;
+  const H = 132, foot = 18, top = 12;
+  const maxUp = Math.max(0, ...up), maxDown = Math.max(0, ...down);
+  // Room under the line for the figure of a bar drawn down.
+  const room = H - foot - top - (maxDown ? 16 : 0);
+  const unit = maxUp + maxDown ? room / (maxUp + maxDown) : 0;
+  const mid = top + maxUp * unit;
+  const bw = hours ? width / hours : 0;
+  const last = down[hours - 1] ?? 0;
+  const worst = down.indexOf(maxDown);
+  const said = (n: number) => (n === hours - 1 ? "The last hour" : `${hours - 1 - n} to ${hours - n} hours ago`);
+  return (
+    <section className="panel day">
+      <header className="sechead">
+        <h3>Last 24 hours</h3>
+        <span className="hint">
+          Resources that became <i className="sq k-ok" />healthy{maxDown > 0 && <> and <i className="sq k-bad" />unhealthy</>}, by the hour
+        </span>
+        <span className="aside">
+          {last > 0 ? (
+            <Link to={listPath("state:unhealthy since:<1h")} className="bad">{last.toLocaleString()} became unhealthy in the last hour</Link>
+          ) : (
+            <span className="dim">Nothing became unhealthy in the last hour</span>
+          )}
+        </span>
+      </header>
+      <div ref={ref}>
+        {width > 0 && hours > 0 && (
+          <svg width={width} height={H} role="img" aria-label={`${total(up).toLocaleString()} resources became healthy and ${total(down).toLocaleString()} became unhealthy in the last ${hours} hours`}>
+            {up.map((u, n) => {
+              const d = down[n] ?? 0;
+              return (
+                <g key={n}>
+                  <title>{`${said(n)}: ${u.toLocaleString()} became healthy, ${d.toLocaleString()} became unhealthy`}</title>
+                  <rect className="slot" x={n * bw} y={0} width={bw} height={H - foot} />
+                  {u > 0 && <rect className="up" x={n * bw + 3} y={mid - Math.max(2, u * unit) - 1} width={Math.max(1, bw - 6)} height={Math.max(2, u * unit)} rx={2} />}
+                  {d > 0 && <rect className="down" x={n * bw + 3} y={mid + 1} width={Math.max(1, bw - 6)} height={Math.max(2, d * unit)} rx={2} />}
+                  {d > 0 && n === worst && <text className="fig" x={n * bw + bw / 2} y={mid + Math.max(2, d * unit) + 13} textAnchor="middle">{d.toLocaleString()}</text>}
+                </g>
+              );
+            })}
+            <line className="axis" x1={0} x2={width} y1={mid} y2={mid} />
+            {[0, 6, 12, 18].filter((n) => n < hours).map((n) => (
+              <text key={n} className="tick" x={n * bw + 3} y={H - 3}>{n === 0 ? `${hours}h ago` : `${hours - n}h`}</text>
+            ))}
+            <text className="tick" x={width - 3} y={H - 3} textAnchor="end">now</text>
+          </svg>
+        )}
+      </div>
+    </section>
+  );
+}
+const total = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 function Inventory({ lines }: { lines: OverviewLine[] }) {
   return (

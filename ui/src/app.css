@@ -347,11 +347,6 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .tile .foot { font-size: 12px; color: var(--dim); }
 .tile .foot b { color: var(--bad); font-weight: 600; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 0 16px; align-items: start; }
-.meters { display: grid; grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) max-content; gap: 10px 14px; align-items: center; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
-.meters .fig { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; white-space: nowrap; }
-.meters .fig a { color: var(--text); }
-.meters .fig a.bad { color: var(--bad); font-weight: 600; }
-.meters .name { min-width: 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attention { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--bad); border-radius: var(--r); box-shadow: var(--shadow); }
 .attention li { display: grid; grid-template-columns: 200px minmax(0, 320px) minmax(0, 1fr); gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
 .attention li:last-child { border-bottom: 0; }
@@ -369,7 +364,6 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .hero .composed { grid-template-columns: max-content minmax(120px, 420px) max-content max-content !important; }
 .attention .what { font-weight: 600; }
 .attention .why { color: var(--dim); overflow-wrap: anywhere; }
-.allgood { padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: var(--r); color: var(--dim); }
 .errbar { display: block; margin-top: 5px; height: 4px; border-radius: 2px; background: var(--c-bad); margin-left: auto; }
 
 .meter { display: grid; grid-template-columns: minmax(60px, 1fr) max-content; gap: 12px; align-items: center; }
@@ -433,3 +427,88 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .t th button.sort:hover, .t th[aria-sort="ascending"] button.sort, .t th[aria-sort="descending"] button.sort { color: var(--text); }
 .t th button.sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .t th .arrow { font-size: 8px; width: 8px; }
+
+/* The overview: one layout, well or not. */
+.overview .hero .top { align-items: center; }
+.overview .hero .aside { gap: 36px; align-items: flex-start; }
+.figure { display: block; color: inherit; }
+.figure:hover { text-decoration: none; }
+.figure:hover .value { color: var(--accent); }
+.figure .label { display: block; white-space: nowrap; }
+.figure .value { display: block; font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.figure .foot { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.figure .foot b { color: var(--bad); font-weight: 600; }
+/* The whole split by state, thin: at this size the legend carries the figures. */
+.overview .hero .split-bar { height: 10px; }
+.overview .hero .split-bar a { padding: 0; border-radius: 3px; font-size: 0; }
+.overview .hero .legend { margin-top: 8px; }
+
+.board { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); gap: 16px; margin-bottom: 32px; }
+.board section { margin: 0; min-width: 0; }
+.panel { padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.panel .sechead { align-items: center; flex-wrap: wrap; min-height: 26px; margin-bottom: 10px; }
+.nothing { display: flex; align-items: center; justify-content: center; min-height: 120px; margin: 0; color: var(--dim); }
+.hit { flex: none; padding: 1px 7px; border-radius: 9px; background: var(--bad-bg); color: var(--bad); font-size: 11.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sq { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 2px; vertical-align: -1px; }
+.sq.k-ok { background: var(--c-ok); }
+.sq.k-bad { background: var(--c-bad); }
+
+/* Tiles: area is how many, colour the share that is not ready. */
+.map .seg button { padding: 2px 10px; font-size: 12px; }
+.map .key { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.map .key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+.s0 { background: color-mix(in srgb, var(--c-ok) 20%, var(--panel)); }
+.s1 { background: color-mix(in srgb, var(--c-bad) 22%, var(--panel)); }
+.s2 { background: color-mix(in srgb, var(--c-bad) 52%, var(--panel)); }
+.s3 { background: var(--c-bad); }
+.tilemap { position: relative; height: 300px; }
+.tilemap .cell { position: absolute; padding: 6px 8px; border-radius: 5px; overflow: hidden; color: var(--text); font-size: 12px; line-height: 1.3; }
+.tilemap .cell:hover, .tilemap .cell:focus-visible { text-decoration: none; outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.tilemap .cell span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tilemap .cell .k { font-family: var(--mono); font-weight: 600; }
+.tilemap .cell .sub { font-size: 11.5px; opacity: 0.7; }
+.tilemap .cell .c { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.tilemap .cell.s3 { color: #fff; }
+.tilemap .cell.s3 .c, .tilemap .cell.s2 .c { opacity: 1; }
+.tilemap .cell.fold { background: var(--chip); color: var(--dim); }
+.tilemap .cell.fold .k { font-family: inherit; font-weight: 400; }
+.tilemap .tip { position: absolute; z-index: 2; width: 270px; padding: 9px 11px; border-radius: 6px; background: light-dark(#1b1f24, #0c0e11); color: #f2f4f7; font-size: 12px; line-height: 1.55; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); pointer-events: none; }
+.tilemap .tip .mono { color: #b8c0cc; font-size: 12px; }
+.tilemap .tip b.bad { color: #ff9a9a; }
+.tilemap .tip .go { color: #a9c1ff; }
+
+/* The platform: six lines, each well or not. */
+.checks, .checks ul, .errs ul { list-style: none; margin: 0; padding: 0; }
+.checks > li { display: grid; grid-template-columns: 14px 116px minmax(0, 1fr) max-content max-content; gap: 0 6px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--line); }
+.checks > li:first-child { border-top: 0; }
+.checks .dot { margin-right: 0; }
+.checks .what { font-weight: 600; }
+.checks .say { overflow-wrap: anywhere; }
+.checks button.others { padding: 0 2px; font-size: 12px; }
+.checks .rest { grid-column: 3 / -1; margin-top: 6px; }
+.checks .rest li { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; overflow-wrap: anywhere; }
+
+/* A day of changes. */
+.day svg { display: block; }
+.day .slot { fill: transparent; }
+.day g:hover .slot { fill: var(--hover); }
+.day .up { fill: var(--c-ok); }
+.day .down { fill: var(--c-bad); }
+.day .axis { stroke: var(--line); }
+.day .tick { fill: var(--dim); font-size: 11px; }
+.day .fig { fill: var(--bad); font-size: 11px; font-weight: 600; }
+.day a.bad { color: var(--bad); font-weight: 600; }
+
+.errs li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+.errs li:first-child { border-top: 0; }
+.errs li.go { cursor: pointer; }
+.errs li.go:hover { background: var(--hover); }
+.errs .n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.errs .m { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .overview .hero .top { flex-wrap: wrap; }
+  .overview .hero .aside { flex-wrap: wrap; gap: 12px 28px; width: 100%; }
+  .map .key { display: none; }
+}
