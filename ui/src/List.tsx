@@ -288,7 +288,7 @@ function Sidebar({ page, all, q, toggle, clear }: { page: Page | null; all: Page
       <Values title="Namespace" hint="Cluster-scoped resources have none" k="ns" totals={whole.facets.namespace} counts={f.namespace} unready={showBad ? u.namespace : undefined} q={q} toggle={toggle} clear={clear} />
       <Values title="Provider" hint="The provider that reconciles a managed resource" k="provider" totals={whole.facets.provider} counts={f.provider} unready={showBad ? u.provider : undefined} q={q} toggle={toggle} clear={clear} closed />
       <Values title="Composition" hint="The composition a composite resource was made from" k="composition" totals={whole.facets.composition} counts={f.composition} unready={showBad ? u.composition : undefined} q={q} toggle={toggle} clear={clear} closed />
-      <Values title="Provider config" hint="The provider config a managed resource uses" k="providerconfig" totals={whole.facets.providerconfig} counts={f.providerconfig} unready={showBad ? u.providerconfig : undefined} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Provider config" hint="The provider config a managed resource uses" k="config" label={configLabel} totals={whole.facets.providerconfig} counts={f.providerconfig} unready={showBad ? u.providerconfig : undefined} q={q} toggle={toggle} clear={clear} closed />
     </aside>
   );
 }
@@ -329,7 +329,32 @@ function Count({ n, bad }: { n: number; bad?: number }) {
 }
 
 // Values lists the values of one key, in the cluster's order.
-function Values(props: { title: string; hint: string; k: string; totals?: Record<string, number>; counts?: Record<string, number>; unready?: Record<string, number>; q: string; toggle: Toggle; clear: (key: string) => void; closed?: boolean }) {
+// configLabel reads a provider config's identity, Kind.group/name or
+// Kind.group/namespace/name, as its name and where it is from. Every
+// provider has a "default", so the name alone would merge them. One that
+// starts with "?" is referenced by resources and does not exist.
+function configLabel(id: string) {
+  const parts = id.split("/");
+  const name = parts[parts.length - 1];
+  if (id.startsWith("?")) {
+    return (
+      <>
+        <span className="mono">{name}</span>
+        <span className="grp missing">not found</span>
+      </>
+    );
+  }
+  const dot = parts[0].indexOf(".");
+  const kind = parts[0].slice(0, dot), grp = parts[0].slice(dot + 1);
+  return (
+    <>
+      <span className="mono">{parts.length === 3 ? `${parts[1]}/${name}` : name}</span>
+      <span className="grp">{kind === "ClusterProviderConfig" ? "cluster · " : ""}{grp}</span>
+    </>
+  );
+}
+
+function Values(props: { title: string; hint: string; k: string; label?: (v: string) => React.ReactNode; totals?: Record<string, number>; counts?: Record<string, number>; unready?: Record<string, number>; q: string; toggle: Toggle; clear: (key: string) => void; closed?: boolean }) {
   const [all, setAll] = useState(false);
   const counts = props.counts ?? {};
   const on = (v: string) => has(props.q, props.k, v);
@@ -348,7 +373,7 @@ function Values(props: { title: string; hint: string; k: string; totals?: Record
             <li key={v}>
               <button className={`${on(v) ? "on" : ""} ${n ? "" : "zero"}`} onClick={() => props.toggle(props.k, v)} title={n ? v : `${v}: nothing here matches the rest of the filter`} aria-pressed={on(v)}>
                 <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
-                <span className="mono">{v}</span>
+                {props.label ? <span>{props.label(v)}</span> : <span className="mono">{v}</span>}
                 <Count n={n} bad={props.unready?.[v]} />
               </button>
             </li>

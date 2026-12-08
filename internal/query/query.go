@@ -32,7 +32,7 @@ type Query struct {
 // kind's own name has no dot, so the two spellings cannot be confused.
 const KindInGroup = "kind.group"
 
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "provider", "label", "text"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "config", "provider", "label", "text"}
 
 // Aliases are other spellings of a key. A column is headed Namespace, so
 // namespace: has to work; ns: is what gets typed.
@@ -260,6 +260,10 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 		return o.Composition, true
 	case "providerconfig":
 		return o.ProviderConfig, true
+	case "config":
+		// One provider config exactly, where providerconfig: is any of
+		// that name. Managed resources have it; so does the config itself.
+		return o.Config, true
 	case "provider":
 		return o.Provider, true
 	}

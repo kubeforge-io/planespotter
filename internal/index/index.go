@@ -4,6 +4,7 @@ package index
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -74,6 +75,100 @@ type Index struct {
 	// discovered is set once the first pass over CRDs is complete. Before
 	// that the kind catalog is known to be partial.
 	discovered bool
+	// configKinds are the kinds of provider config the cluster has, which
+	// is what tells a managed resource's config from another provider's of
+	// the same name.
+	configKinds []configKind
+}
+
+type configKind struct {
+	id, group, kind string
+	namespaced      bool
+}
+
+func isConfigKind(k Kind) bool {
+	return k.Role == semantics.RoleProvider && strings.HasSuffix(k.Kind, "ProviderConfig")
+}
+
+func apiGroup(apiVersion string) string {
+	g, _, ok := strings.Cut(apiVersion, "/")
+	if !ok {
+		return ""
+	}
+	return g
+}
+
+// configOf names the provider config an object uses or is, as
+// Kind.group/name, with the namespace before the name for a namespaced
+// config. A provider's configs live in its base group: a Bucket in
+// s3.aws.upbound.io uses a config in aws.upbound.io, and the reference says
+// which kind. Where the cluster has no such kind of config the name starts
+// with "?": the reference points at nothing. Callers hold mu.
+func (ix *Index) configOf(o *semantics.Obj) string {
+	g := apiGroup(o.APIVersion)
+	if o.Role == semantics.RoleProvider && strings.HasSuffix(o.Kind, "ProviderConfig") {
+		if o.Namespace != "" {
+			return o.Kind + "." + g + "/" + o.Namespace + "/" + o.Name
+		}
+		return o.Kind + "." + g + "/" + o.Name
+	}
+	if o.ProviderConfig == "" {
+		return ""
+	}
+	kind := o.ProviderConfigKind
+	if kind == "" {
+		// What the API server fills in: a cluster-scoped resource uses a
+		// ProviderConfig, a namespaced one a ClusterProviderConfig.
+		kind = "ProviderConfig"
+		if o.Namespace != "" {
+			kind = "ClusterProviderConfig"
+		}
+	}
+	var best *configKind
+	for i := range ix.configKinds {
+		c := &ix.configKinds[i]
+		if c.kind != kind || !(g == c.group || strings.HasSuffix(g, "."+c.group)) {
+			continue
+		}
+		if best == nil || len(c.group) > len(best.group) {
+			best = c
+		}
+	}
+	switch {
+	case best == nil:
+		return "?" + kind + "/" + o.ProviderConfig
+	case best.namespaced:
+		return kind + "." + best.group + "/" + o.Namespace + "/" + o.ProviderConfig
+	}
+	return kind + "." + best.group + "/" + o.ProviderConfig
+}
+
+// setConfigKind records a kind of provider config, and names again the
+// config of every resource that may have been waiting for it: kinds are
+// discovered while resources are already being read. Callers hold mu.
+func (ix *Index) setConfigKind(k Kind) {
+	for i, c := range ix.configKinds {
+		if c.id == k.ID {
+			if c.group == k.Group && c.kind == k.Kind && c.namespaced == k.Namespaced {
+				return
+			}
+			ix.configKinds = append(ix.configKinds[:i], ix.configKinds[i+1:]...)
+			break
+		}
+	}
+	ix.configKinds = append(ix.configKinds, configKind{k.ID, k.Group, k.Kind, k.Namespaced})
+	for _, e := range ix.kinds {
+		if e.Role != semantics.RoleManaged {
+			continue
+		}
+		for _, o := range e.objs {
+			if c := ix.configOf(o); c != o.Config {
+				ix.leave(o)
+				o.Config = c
+				ix.enter(o)
+			}
+		}
+	}
 }
 
 func New() *Index {
@@ -109,6 +204,9 @@ func (ix *Index) SetKind(k Kind) {
 	ix.mu.Lock()
 	ix.rev.Add(1)
 	defer ix.mu.Unlock()
+	if isConfigKind(k) {
+		defer ix.setConfigKind(k)
+	}
 	if e, ok := ix.kinds[k.ID]; ok {
 		k.State, k.Error, k.Objects = e.State, e.Error, e.Objects
 		e.Kind = k
@@ -197,6 +295,7 @@ func (ix *Index) Put(id string, o *semantics.Obj) {
 	if old, ok := e.objs[o.UID]; ok {
 		ix.unlink(old)
 	}
+	o.Config = ix.configOf(o)
 	e.objs[o.UID] = o
 	e.seen[o.UID] = e.epoch
 	e.Objects = len(e.objs)

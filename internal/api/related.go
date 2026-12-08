@@ -139,8 +139,8 @@ func relate(ix *index.Index, o *semantics.Obj) ([]relation, []link) {
 		r.providerConfig()
 	case semantics.RoleProvider:
 		r.ref("Provider", o.Provider, "installed this kind", "Provider")
-		if o.Provider != "" && strings.HasSuffix(o.Kind, "ProviderConfig") {
-			r.link("Managed resources using this config", terms("role", semantics.RoleManaged, "provider", o.Provider, "providerconfig", o.Name))
+		if o.Config != "" {
+			r.link("Managed resources using this config", terms("role", semantics.RoleManaged, "config", o.Config))
 		}
 	case semantics.RoleCore:
 		r.coreRelations()
@@ -149,34 +149,21 @@ func relate(ix *index.Index, o *semantics.Obj) ([]relation, []link) {
 	return r.rels, r.lnks
 }
 
-// providerConfig finds the config a managed resource authenticates with. A
-// provider's configs live in the provider's base group: a Bucket in
-// s3.aws.upbound.io uses a ProviderConfig in aws.upbound.io.
+// providerConfig finds the config a managed resource authenticates with:
+// the one of the kind its reference names, in its provider's base group.
+// The index has worked out which that is; see Index.configOf.
 func (r *relator) providerConfig() {
 	o := r.o
 	if o.ProviderConfig == "" {
 		return
 	}
-	g := group(o.APIVersion)
-	var best *semantics.Obj
-	for _, c := range r.ix.Select(terms("role", semantics.RoleProvider, "name", o.ProviderConfig), 200) {
-		cg := group(c.APIVersion)
-		if c.Name != o.ProviderConfig || !strings.HasSuffix(c.Kind, "ProviderConfig") || !(g == cg || strings.HasSuffix(g, "."+cg)) {
-			continue
-		}
-		// A namespaced config wins over a cluster one only in the resource's own namespace.
-		if c.Namespace != "" && c.Namespace != o.Namespace {
-			continue
-		}
-		if best == nil || len(cg) > len(group(best.APIVersion)) || (c.Namespace != "" && best.Namespace == "") {
-			best = c
+	if !strings.HasPrefix(o.Config, "?") {
+		for _, c := range r.ix.Select(terms("role", semantics.RoleProvider, "config", o.Config), 2) {
+			r.object("Provider config", c, "credentials and settings used to reach the provider")
+			return
 		}
 	}
-	if best != nil {
-		r.object("Provider config", best, "credentials and settings used to reach the provider")
-	} else {
-		r.text("Provider config", o.ProviderConfig, "(not found)")
-	}
+	r.text("Provider config", o.ProviderConfig, "(not found)")
 }
 
 func (r *relator) coreRelations() {
