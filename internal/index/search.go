@@ -28,9 +28,12 @@ const facetCatKind = "CategoryKind"
 var facetField = map[string]string{"state": "state", "category": "category", "kind": facetCatKind, "namespace": "ns",
 	"provider": "provider", "providerconfig": "providerconfig", "composition": "composition"}
 
-// facetKey is the filter key a facet's values are picked with.
-var facetKey = map[string]string{"state": "state", "category": "category", "kind": "kind", "namespace": "ns",
-	"provider": "provider", "providerconfig": "providerconfig", "composition": "composition"}
+// facetKeys are the filter keys a facet leaves out when it counts: its
+// own, so that its other values stay on offer. Category and kind are one
+// hierarchy, a kind being a narrower choice of the same thing, so each
+// leaves out both: with one kind chosen, every category is still there.
+var facetKeys = map[string][]string{"state": {"state"}, "category": {"category", "kind"}, "kind": {"category", "kind"},
+	"namespace": {"ns"}, "provider": {"provider"}, "providerconfig": {"providerconfig"}, "composition": {"composition"}}
 
 // enter and leave keep the slot table, the bitsets and the error clusters in
 // step with one object. Callers hold mu for writing.
@@ -141,7 +144,7 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 		// leaves its own key out of the filter: with one namespace chosen
 		// the others are still there to add or to switch to.
 		base := set
-		if rest, changed := q.Without(facetKey[f]); changed {
+		if rest, changed := q.Without(facetKeys[f]...); changed {
 			base = ix.match(rest)
 		}
 		bad := base.clone()

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getFilterKeys, getFilterValues, getObjects, NOT_READY, type FilterKey, type Page, type Row, type Status } from "./api";
+import { getFacets, getFilterKeys, getFilterValues, getObjects, NOT_READY, type FilterKey, type Page, type Row, type Status } from "./api";
 import { Filter } from "./Filter";
 import { useRevision } from "./live";
 import { Ago, Bar, CATEGORIES, Cond, group, rowGo, State, Table } from "./parts";
 import { arrivedBy, leftAt, Link } from "./router";
+import { useLive } from "./useLive";
 
 const FACET_ROWS = 10;
 
@@ -101,9 +102,19 @@ export function List(_: { status: Status | null }) {
       .finally(() => setLoadingMore(false));
   };
 
+  // Everything there is, whatever the filter: what the sidebar lists and
+  // the order it lists it in. The filter only changes the counts.
+  const all = useLive((signal) => getFacets("", signal)).data;
+
   const toggle = (key: string, value: string) => {
     const t = term(key, value);
-    setQ((has(q, key, value) ? words(q).filter((w) => w !== t && !(key === "ns" && w === term("namespace", value))) : [...words(q), t]).join(" "));
+    let rest = words(q);
+    // A kind is a narrower choice of the same thing a category is, so
+    // choosing at one level replaces what was chosen at the other. Left
+    // together they would have to both hold, and usually nothing does.
+    if (key === "kind") rest = rest.filter((w) => !/^-?category:/.test(w));
+    if (key === "category") rest = rest.filter((w) => !/^-?kind:/.test(w));
+    setQ((has(q, key, value) ? rest.filter((w) => w !== t && !(key === "ns" && w === term("namespace", value))) : [...rest, t]).join(" "));
   };
   // setState replaces whatever the filter says about state.
   const setState = (s: string) => setQ([...words(q).filter((w) => !/^-?state:/.test(w)), ...words(s)].join(" "));
@@ -113,7 +124,7 @@ export function List(_: { status: Status | null }) {
       <Filter value={q} onApply={setQ} keys={keys} values={getFilterValues} noun="resources" autoFocus />
       {error && <p className="error">{error}</p>}
       <div className="body">
-        <Sidebar page={page} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
+        <Sidebar page={page} all={all} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
         <main>
           <Summary page={page} shown={rows.length} q={q} setState={setState} />
           <Table cols={[112, "3fr", "1.8fr", "2.6fr", 82, 82, 62, "2.6fr", 58]}>
@@ -182,7 +193,8 @@ function Summary({ page, shown, q, setState }: { page: Page | null; shown: numbe
   if (!page) return <p className="count">Loading</p>;
   const st = page.facets.state ?? {};
   const healthy = st.healthy ?? 0, bad = (st.unhealthy ?? 0) + (st.unknown ?? 0);
-  const on = words(q).filter((w) => /^-?state:/.test(w)).join(" ");
+  const on = words(q).filter((w) => /^-?state:/.test(w)).sort().join(" ");
+  const NR = words(NOT_READY).sort().join(" ");
   return (
     <div className="strip">
       <span className="big">{page.total.toLocaleString()}</span>
@@ -195,7 +207,7 @@ function Summary({ page, shown, q, setState }: { page: Page | null; shown: numbe
       )}
       <span className="seg push" role="group" aria-label="Which resources to list">
         <button className={on === "" ? "on" : ""} onClick={() => setState("")}>All</button>
-        <button className={on === NOT_READY ? "on" : ""} onClick={() => setState(NOT_READY)} title="Unhealthy, or not ready yet">Not ready</button>
+        <button className={on === NR ? "on" : ""} onClick={() => setState(NOT_READY)} title="Unhealthy, or not ready yet">Not ready</button>
         <button className={on === "state:healthy" ? "on" : ""} onClick={() => setState("state:healthy")}>Healthy</button>
       </span>
       {shown < page.total && <span className="dim">first {shown.toLocaleString()} shown</span>}
@@ -208,9 +220,11 @@ function Summary({ page, shown, q, setState }: { page: Page | null; shown: numbe
 // it well, whose is it, and then Crossplane's own cuts: which provider
 // reconciles it, which composition it was made from.
 //
-// Every section answers "what would I get": its counts leave its own
-// filter out, so with one namespace chosen the others are still there to
-// add or to switch to. Beside each count, in red, is how many of those are
+// It is a map, and a map does not redraw itself when pointed at. What it
+// lists, and in what order, comes from the whole cluster and never from
+// the filter: a click changes the counts and nothing else. An option the
+// filter leaves empty stays where it was, greyed, so the way back to it is
+// where it always was. Beside each count, in red, is how many of those are
 // not ready, which is what says where to look.
 type Toggle = (key: string, value: string) => void;
 
@@ -222,147 +236,182 @@ const STATES: { id: string; hint: string }[] = [
   { id: "healthy", hint: "Nothing that decides its health is False" },
 ];
 
-function Sidebar({ page, q, toggle, clear }: { page: Page | null; q: string; toggle: Toggle; clear: (key: string) => void }) {
+// byTotal orders values by how many resources the cluster has of each, so
+// the order is the same whatever is filtered.
+const byTotal = (totals: Record<string, number> = {}) =>
+  Object.entries(totals).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
+
+function Sidebar({ page, all, q, toggle, clear }: { page: Page | null; all: Page | null; q: string; toggle: Toggle; clear: (key: string) => void }) {
   if (!page) return <aside className="facets" />;
+  // Until the whole is known, what the filter matches stands in for it.
+  const whole = all ?? page;
   const f = page.facets, u = page.unready ?? {};
   const any = (key: string) => words(q).some((w) => new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w));
+  // With a state chosen every count is of that state, and "how many of
+  // these are not ready" would only repeat it.
+  const showBad = !any("state");
   return (
     <aside className="facets" aria-label="Narrow the list">
-      <p className="key" aria-hidden="true"><b>not ready</b> total</p>
-      <Categories page={page} q={q} toggle={toggle} active={any("category") || any("kind")} clear={() => { clear("category|kind"); }} />
+      <Categories page={page} whole={whole} q={q} toggle={toggle} active={any("category") || any("kind")} clear={() => clear("category|kind")} showBad={showBad} />
       <Section title="State" active={any("state")} clear={() => clear("state")}>
         <ul>
-          {STATES.filter((s) => f.state?.[s.id]).map((s) => (
-            <li key={s.id}>
-              <button className={`${has(q, "state", s.id) ? "on" : ""} state-${s.id}`} onClick={() => toggle("state", s.id)} title={s.hint}>
-                <i className={`dot ${s.id}`} />
-                <span>{s.id}</span>
-                <span className="n">{f.state[s.id].toLocaleString()}</span>
-              </button>
-            </li>
-          ))}
+          {STATES.filter((s) => whole.facets.state?.[s.id] || f.state?.[s.id] || has(q, "state", s.id)).map((s) => {
+            const n = f.state?.[s.id] ?? 0;
+            return (
+              <li key={s.id}>
+                <button className={`${has(q, "state", s.id) ? "on" : ""} ${n ? "" : "zero"} state-${s.id}`} onClick={() => toggle("state", s.id)} title={s.hint} aria-pressed={has(q, "state", s.id)}>
+                  <i className={`dot ${s.id}`} />
+                  <span>{s.id}</span>
+                  <Count n={n} />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </Section>
-      <Values title="Namespace" hint="Cluster-scoped resources have none" k="ns" counts={f.namespace} unready={u.namespace} q={q} toggle={toggle} clear={clear} />
-      <Values title="Provider" hint="The provider that reconciles a managed resource" k="provider" counts={f.provider} unready={u.provider} q={q} toggle={toggle} clear={clear} closed />
-      <Values title="Composition" hint="The composition a composite resource was made from" k="composition" counts={f.composition} unready={u.composition} q={q} toggle={toggle} clear={clear} closed />
-      <Values title="Provider config" hint="The provider config a managed resource uses" k="providerconfig" counts={f.providerconfig} unready={u.providerconfig} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Namespace" hint="Cluster-scoped resources have none" k="ns" totals={whole.facets.namespace} counts={f.namespace} unready={showBad ? u.namespace : undefined} q={q} toggle={toggle} clear={clear} />
+      <Values title="Provider" hint="The provider that reconciles a managed resource" k="provider" totals={whole.facets.provider} counts={f.provider} unready={showBad ? u.provider : undefined} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Composition" hint="The composition a composite resource was made from" k="composition" totals={whole.facets.composition} counts={f.composition} unready={showBad ? u.composition : undefined} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Provider config" hint="The provider config a managed resource uses" k="providerconfig" totals={whole.facets.providerconfig} counts={f.providerconfig} unready={showBad ? u.providerconfig : undefined} q={q} toggle={toggle} clear={clear} closed />
     </aside>
   );
 }
 
-// Section is one way of narrowing the list. It can be folded away, and
-// says when it is narrowing, with the way back.
-function Section({ title, hint, count, active, clear, closed, children }: { title: string; hint?: string; count?: number; active: boolean; clear: () => void; closed?: boolean; children: React.ReactNode }) {
-  const [flipped, setFlipped] = useState(false);
-  const open = active || flipped !== !closed;
+// Section is one way of narrowing the list. It folds only when its reader
+// folds it, and says when it is narrowing, with the way back.
+function Section({ title, hint, count, active, clear, closed, legend, children }: { title: string; hint?: string; count?: number; active: boolean; clear: () => void; closed?: boolean; legend?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(!closed || active);
+  // A section that starts narrowing the list shows what it narrows by.
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
   return (
     <section className={active ? "active" : ""}>
       <h3>
-        <button className="fold" aria-expanded={open} onClick={() => setFlipped(!flipped)} title={hint} disabled={active}>
+        <button className="fold" aria-expanded={open} onClick={() => setOpen(!open)} title={hint}>
           <span className="tw-arrow">{open ? "▾" : "▸"}</span>
           {title}
-          {!open && count !== undefined && <span className="n">{count}</span>}
         </button>
-        {active && <button className="quiet" onClick={clear}>clear</button>}
+        {active && <button className="quiet" onClick={clear} title={`Stop filtering by ${title.toLowerCase()}`}>clear</button>}
+        {!open && count !== undefined && <span className="n"><span>{count}</span></span>}
+        {open && legend && !active && <span className="key" aria-hidden="true"><b>not ready</b><span>total</span></span>}
       </h3>
       {open && children}
     </section>
   );
 }
 
-// Count is a total and, when some of it is not ready, how many.
+// Count is a total and, when some of it is not ready, how many. The two
+// keep their own columns down a section.
 function Count({ n, bad }: { n: number; bad?: number }) {
   return (
     <span className="n">
       {bad ? <b title={`${bad.toLocaleString()} of ${n.toLocaleString()} not ready`}>{bad.toLocaleString()}</b> : null}
-      {n.toLocaleString()}
+      <span>{n.toLocaleString()}</span>
     </span>
   );
 }
 
-// Values lists the values of one key, the ones with most resources first.
-function Values(props: { title: string; hint: string; k: string; counts?: Record<string, number>; unready?: Record<string, number>; q: string; toggle: Toggle; clear: (key: string) => void; closed?: boolean }) {
+// Values lists the values of one key, in the cluster's order.
+function Values(props: { title: string; hint: string; k: string; totals?: Record<string, number>; counts?: Record<string, number>; unready?: Record<string, number>; q: string; toggle: Toggle; clear: (key: string) => void; closed?: boolean }) {
   const [all, setAll] = useState(false);
-  const entries = Object.entries(props.counts ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (entries.length === 0) return null;
+  const counts = props.counts ?? {};
   const on = (v: string) => has(props.q, props.k, v);
+  // The cluster's values, and any the filter names that the cluster has not.
+  const values = byTotal({ ...counts, ...props.totals });
+  if (values.length === 0) return null;
   // What is chosen is always shown, however far down the list it is.
-  const visible = all ? entries : [...entries.slice(0, FACET_ROWS), ...entries.slice(FACET_ROWS).filter(([v]) => on(v))];
-  const max = entries[0][1];
+  const visible = all ? values : [...values.slice(0, FACET_ROWS), ...values.slice(FACET_ROWS).filter(on)];
+  const max = Math.max(1, ...values.map((v) => counts[v] ?? 0));
   return (
-    <Section title={props.title} hint={props.hint} count={entries.length} active={entries.some(([v]) => on(v))} clear={() => props.clear(props.k)} closed={props.closed}>
+    <Section title={props.title} hint={props.hint} count={values.length} active={values.some(on)} clear={() => props.clear(props.k)} closed={props.closed}>
       <ul>
-        {visible.map(([v, n]) => (
-          <li key={v}>
-            <button className={on(v) ? "on" : ""} onClick={() => props.toggle(props.k, v)} title={v}>
-              <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
-              <span className="mono">{v}</span>
-              <Count n={n} bad={props.unready?.[v]} />
-            </button>
-          </li>
-        ))}
+        {visible.map((v) => {
+          const n = counts[v] ?? 0;
+          return (
+            <li key={v}>
+              <button className={`${on(v) ? "on" : ""} ${n ? "" : "zero"}`} onClick={() => props.toggle(props.k, v)} title={n ? v : `${v}: nothing here matches the rest of the filter`} aria-pressed={on(v)}>
+                <i className="fill" style={{ width: `${(n / max) * 100}%` }} />
+                <span className="mono">{v}</span>
+                <Count n={n} bad={props.unready?.[v]} />
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      {entries.length > visible.length || all ? (
+      {values.length > FACET_ROWS && (
         <button className="quiet showall" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${entries.length}`}
+          {all ? "Show fewer" : `Show all ${values.length}`}
         </button>
-      ) : null}
+      )}
     </Section>
   );
 }
 
 // Categories is Crossplane's own grouping, with the kinds inside each: a
 // Bucket is found under managed resources, a ProviderRevision under
-// packages. A category opens when it is chosen, or by its arrow.
-function Categories({ page, q, toggle, active, clear }: { page: Page; q: string; toggle: Toggle; active: boolean; clear: () => void }) {
-  const [opened, setOpened] = useState<Set<string>>(new Set());
+// packages. A category and its kinds are one choice at two depths, so
+// choosing at one replaces the other, and both always show every option.
+function Categories({ page, whole, q, toggle, active, clear, showBad }: { page: Page; whole: Page; q: string; toggle: Toggle; active: boolean; clear: () => void; showBad: boolean }) {
+  // Opened and closed by the reader only; null is "not touched yet".
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [all, setAll] = useState<Set<string>>(new Set());
-  const counts = page.facets.category ?? {}, bad = page.unready?.category ?? {}, badKind = page.unready?.kind ?? {};
-  const kinds = new Map<string, [string, number][]>();
-  for (const [k, n] of Object.entries(page.facets.kind ?? {})) {
+  const counts = page.facets.category ?? {}, kindCounts = page.facets.kind ?? {};
+  const bad = showBad ? page.unready?.category ?? {} : {}, badKind = showBad ? page.unready?.kind ?? {} : {};
+  const kinds = new Map<string, string[]>();
+  for (const k of byTotal({ ...kindCounts, ...whole.facets.kind })) {
     const [cat, kind] = k.split("/");
-    kinds.set(cat, [...(kinds.get(cat) ?? []), [kind, n]]);
+    kinds.set(cat, [...(kinds.get(cat) ?? []), kind]);
   }
-  const present = CATEGORIES.filter((c) => counts[c.id]);
+  const present = CATEGORIES.filter((c) => whole.facets.category?.[c.id] || counts[c.id]);
   if (present.length === 0) return null;
-  const flip = (set: Set<string>, put: (s: Set<string>) => void, id: string) => {
-    const n = new Set(set);
-    if (!n.delete(id)) n.add(id);
-    put(n);
-  };
   return (
-    <Section title="In Crossplane" hint="What a resource is in Crossplane's model. Filter key: category" active={active} clear={clear}>
+    <Section title="In Crossplane" hint="What a resource is in Crossplane's model. Filter key: category" active={active} clear={clear} legend={showBad}>
       <ul>
         {present.map((c) => {
           const on = has(q, "category", c.id);
-          const mine = (kinds.get(c.id) ?? []).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-          const open = opened.has(c.id) !== (on || mine.some(([k]) => has(q, "kind", k)));
-          const visible = all.has(c.id) ? mine : [...mine.slice(0, FACET_ROWS), ...mine.slice(FACET_ROWS).filter(([k]) => has(q, "kind", k))];
+          const mine = kinds.get(c.id) ?? [];
+          // Until its arrow is used, a category is open when something in
+          // it is chosen. Choosing never closes what the reader opened.
+          const open = opened[c.id] ?? (on || mine.some((k) => has(q, "kind", k)));
+          const visible = all.has(c.id) ? mine : [...mine.slice(0, FACET_ROWS), ...mine.slice(FACET_ROWS).filter((k) => has(q, "kind", k))];
+          const n = counts[c.id] ?? 0;
           return (
             <li key={c.id}>
               <div className="cat">
-                <button className="twisty" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the kinds of ${c.many}`} title={`${mine.length} ${mine.length === 1 ? "kind" : "kinds"}`} onClick={() => flip(opened, setOpened, c.id)}>
+                <button className="twisty" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the kinds of ${c.many}`} title={`${mine.length} ${mine.length === 1 ? "kind" : "kinds"}`} onClick={() => setOpened({ ...opened, [c.id]: !open })}>
                   {open ? "▾" : "▸"}
                 </button>
-                <button className={on ? "on" : ""} onClick={() => toggle("category", c.id)} title={c.hint}>
+                <button className={`${on ? "on" : ""} ${n ? "" : "zero"}`} onClick={() => toggle("category", c.id)} title={c.hint} aria-pressed={on}>
                   <span>{c.many}</span>
-                  <Count n={counts[c.id]} bad={bad[c.id]} />
+                  <Count n={n} bad={bad[c.id]} />
                 </button>
               </div>
               {open && (
                 <ul className="kinds">
-                  {visible.map(([k, n]) => (
-                    <li key={k}>
-                      <button className={has(q, "kind", k) ? "on" : ""} onClick={() => toggle("kind", k)} title={k}>
-                        <span>{k}</span>
-                        <Count n={n} bad={badKind[`${c.id}/${k}`]} />
-                      </button>
-                    </li>
-                  ))}
+                  {visible.map((k) => {
+                    const kn = kindCounts[`${c.id}/${k}`] ?? 0;
+                    return (
+                      <li key={k}>
+                        <button className={`${has(q, "kind", k) ? "on" : ""} ${kn ? "" : "zero"}`} onClick={() => toggle("kind", k)} title={k} aria-pressed={has(q, "kind", k)}>
+                          <span>{k}</span>
+                          <Count n={kn} bad={badKind[`${c.id}/${k}`]} />
+                        </button>
+                      </li>
+                    );
+                  })}
                   {mine.length > FACET_ROWS && (
                     <li>
-                      <button className="quiet showall" onClick={() => flip(all, setAll, c.id)}>{all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}</button>
+                      <button
+                        className="quiet showall"
+                        onClick={() => {
+                          const next = new Set(all);
+                          if (!next.delete(c.id)) next.add(c.id);
+                          setAll(next);
+                        }}
+                      >
+                        {all.has(c.id) ? "Show fewer" : `Show all ${mine.length} kinds`}
+                      </button>
                     </li>
                   )}
                 </ul>

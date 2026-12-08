@@ -127,12 +127,12 @@ func Parse(s string) (Query, error) {
 	return q, nil
 }
 
-// Without returns the query less every term of one key, and whether that
-// took anything out.
-func (q Query) Without(key string) (Query, bool) {
+// Without returns the query less every term of the given keys, and whether
+// that took anything out.
+func (q Query) Without(keys ...string) (Query, bool) {
 	var out Query
 	for _, t := range q.Terms {
-		if t.Key != key {
+		if !oneOf(keys, t.Key) {
 			out.Terms = append(out.Terms, t)
 		}
 	}

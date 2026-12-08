@@ -205,8 +205,8 @@ func TestQueryAgreesWithMatcher(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := q.Compile()
-		// The kind facet counts as if no kind were chosen.
-		rest, _ := q.Without("kind")
+		// The kind facet counts as if no kind or category were chosen.
+		rest, _ := q.Without("kind", "category")
 		mk := rest.Compile()
 		var want []string
 		kinds, bad := map[string]int{}, map[string]int{}
@@ -314,5 +314,46 @@ func TestCountLeavesOutInactive(t *testing.T) {
 	q, _ := query.Parse(NotReady)
 	if n := ix.Query(q, nil, 0).Total; n != 2 {
 		t.Errorf("%s selects %d, want 2", NotReady, n)
+	}
+}
+
+// A sidebar lists a facet's values to choose from, so a facet must keep
+// offering them once one is chosen. Category and kind are one hierarchy:
+// choosing in either leaves every option of both.
+func TestFacetsKeepTheirOptions(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k"})
+	add := func(uid, kind, ns, role string, st semantics.State) {
+		ix.Put("k", &semantics.Obj{UID: uid, APIVersion: "a.io/v1", Kind: kind, Namespace: ns, Name: uid, Role: role, State: st})
+	}
+	add("1", "Bucket", "team-a", "managed", semantics.Healthy)
+	add("2", "Bucket", "team-b", "managed", semantics.Unhealthy)
+	add("3", "XApp", "team-a", "composite", semantics.Healthy)
+	add("4", "XApp", "team-b", "composite", semantics.Unknown)
+	facets := func(s string) Result {
+		q, err := query.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ix.Query(q, nil, 0)
+	}
+	for _, tc := range []struct{ q, facet, want string }{
+		{"kind:XApp", "category", "map[composite:2 managed:2]"},
+		{"kind:XApp", "kind", "map[composite/XApp:2 managed/Bucket:2]"},
+		{"category:managed", "kind", "map[composite/XApp:2 managed/Bucket:2]"},
+		{"category:managed", "category", "map[composite:2 managed:2]"},
+		{"ns:team-a", "namespace", "map[team-a:2 team-b:2]"},
+		{"state:unhealthy", "state", "map[healthy:2 unhealthy:1 unknown:1]"},
+		// Other facets do narrow: that is what the counts are for.
+		{"kind:XApp", "namespace", "map[team-a:1 team-b:1]"},
+		{"ns:team-a", "category", "map[composite:1 managed:1]"},
+		{"ns:team-b kind:XApp", "category", "map[composite:1 managed:1]"},
+	} {
+		if got := fmt.Sprint(facets(tc.q).Facets[tc.facet]); got != tc.want {
+			t.Errorf("%q: %s facet = %s, want %s", tc.q, tc.facet, got, tc.want)
+		}
+	}
+	if got := fmt.Sprint(facets("kind:XApp").Unready["category"]); got != "map[composite:1 managed:1]" {
+		t.Errorf("unready by category = %s", got)
 	}
 }

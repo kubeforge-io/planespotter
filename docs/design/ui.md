@@ -65,7 +65,9 @@ A kind alone says little: `Bucket` and `ProviderRevision` are not siblings. The 
 
 The sidebar is ordered the way the question is asked: what kind of thing, is it well, whose is it, and then Crossplane's own cuts, folded until wanted: which provider reconciles it, which composition it was made from, which provider config it uses. Four rules hold for every section:
 
+- **It is a map, and a map does not redraw itself when pointed at.** What a section lists, and in what order, comes from the whole cluster, never from the filter. A click changes counts and nothing else. An option the rest of the filter leaves empty stays in its place, greyed, with a zero: the way back to it is where it always was. Sections and categories fold only when their reader folds them.
 - **It answers "what would I get".** A section's counts leave its own filter out, so with one namespace chosen the others are still there to add or to switch to. Values of one key add up (any of them); sections narrow each other.
+- **A category and its kinds are one choice at two depths.** Choosing a kind replaces a chosen category and the other way round; kept together they would both have to hold, and usually nothing does. Both always count as if neither were chosen.
 - **It says where to look.** Beside each total, in red, is how many of those are not ready. A value with nothing wrong has one grey number.
 - **Weight follows the hierarchy.** A category is heavier than a kind inside it; names people chose (namespaces, providers) are monospace; states are listed worst first, and only `unhealthy` is coloured.
 - **It shows what it is doing.** A section that is narrowing the list is marked, cannot be folded away, and has its own clear. A chosen value stays visible however far down its list it is.

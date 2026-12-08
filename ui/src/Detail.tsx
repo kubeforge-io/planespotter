@@ -103,7 +103,9 @@ export function Detail({ uid }: { uid: string }) {
           </span>
         ))}
         <span className="none">/</span>
-        <span>{obj.kind}</span>
+        <span className="here" aria-current="page">
+          {obj.kind} <span className="mono">{obj.name}</span>
+        </span>
       </nav>
       <Hero
         tone={obj.state === "healthy" || obj.state === "inactive" ? "ok" : obj.state === "unhealthy" ? "bad" : "warn"}
