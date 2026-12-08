@@ -90,8 +90,19 @@ export interface TreeNode extends Omit<Row, "state"> {
   unready: number;
 }
 
+// Cause is one reason a composite is not ready, with how many of its
+// resources share it and the first of them, as an index into the nodes.
+export interface Cause {
+  kind: "error" | "missing" | "silent" | "pending";
+  error?: string;
+  message: string;
+  count: number;
+  first: number;
+}
+
 export interface Tree {
   nodes: TreeNode[];
+  causes: Cause[] | null;
   truncated: boolean;
   maxNodes: number;
   warnAbove: number;

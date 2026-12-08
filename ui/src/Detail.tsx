@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getObject, getTree, listPath, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
+import { getObject, getTree, listPath, type Cause, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
 import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, categoryName, Section, State, Table } from "./parts";
 import { Events, Pipeline, Yaml } from "./Raw";
@@ -74,13 +74,19 @@ export function Detail({ uid }: { uid: string }) {
   // The shortest way from "something below is not ready" to which: open
   // the composed resources on what is wrong, with the first failing leaf
   // selected, and bring it on screen.
-  const showFirst = () => {
-    const leaf = nodes.findIndex((n, i) => i > 0 && bad(n) && n.unready === 0);
+  const show = (node: number) => {
     setTab("composition");
     setView("table");
     setOnlyUnready(true);
-    setSelected(leaf > 0 ? leaf : nodes.findIndex((n, i) => i > 0 && bad(n)));
+    setSelected(node);
     requestAnimationFrame(() => document.querySelector(".split")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  // The first one worth looking at is the first that says what is wrong;
+  // failing that, the first that is not ready at all.
+  const causes = tree.causes ?? [];
+  const showFirst = () => {
+    const leaf = nodes.findIndex((n, i) => i > 0 && bad(n) && n.unready === 0);
+    show(causes.length ? causes[0].first : leaf > 0 ? leaf : nodes.findIndex((n, i) => i > 0 && bad(n)));
   };
   // A composite opens on what it composes; anything else on its YAML.
   const hasTree = nodes.length > 1;
@@ -160,6 +166,8 @@ export function Detail({ uid }: { uid: string }) {
           <strong>Not caught up.</strong>The spec is at generation {obj.generation}; its controller has acted on generation {obj.observedGeneration}.
         </p>
       )}
+
+      {hasTree && causes.length > 0 && <Why causes={causes} nodes={nodes} unready={root.unready} onShow={show} />}
 
       <div className="summary">
         <Section title="Conditions" aside={obj.error ? <Link to={listPath(`error:${obj.error}`)}>Every resource failing this way</Link> : undefined}>
@@ -244,6 +252,36 @@ export function Detail({ uid }: { uid: string }) {
         </section>
       )}
     </div>
+  );
+}
+
+// Why says what is behind "not ready". A composite's own conditions rarely
+// do: the reasons are on its parts, often the same one many times over, so
+// they are grouped here with what can be acted on first.
+function Why({ causes, nodes, unready, onShow }: { causes: Cause[]; nodes: TreeNode[]; unready: number; onShow: (node: number) => void }) {
+  return (
+    <Section title="Why it is not ready" hint={`What its ${unready.toLocaleString()} ${unready === 1 ? "resource that is not ready reports" : "resources that are not ready report"}`}>
+      <ul className="causes">
+        {causes.map((c) => {
+          const first = nodes[c.first];
+          return (
+            <li key={c.kind + (c.error ?? "")} className={c.kind}>
+              <span className="n">{c.count.toLocaleString()} ×</span>
+              <span className="what">
+                {c.message}
+                <span className="eg">
+                  {c.count === 1 ? "" : "first: "}{first.kind} <span className="mono">{first.name}</span>
+                </span>
+              </span>
+              <span className="go">
+                <button className="small" onClick={() => onShow(c.first)}>Show</button>
+                {c.error && <Link to={listPath(`error:${c.error}`)} title="Every resource in the cluster failing this way">Everywhere</Link>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
   );
 }
 
