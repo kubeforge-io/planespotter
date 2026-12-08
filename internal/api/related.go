@@ -1,6 +1,7 @@
 package api
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/kubeforge-io/planespotter/internal/index"
@@ -133,7 +134,19 @@ func relate(ix *index.Index, o *semantics.Obj) ([]relation, []link) {
 			}
 		}
 		r.ref("Composition", o.Composition, "", "Composition")
-		r.ref("Composition revision", o.Revision, "", "CompositionRevision")
+		// Whether it is on the newest revision is what a rollout is about.
+		note := ""
+		if cur := r.currentRevision(o.Composition); cur != nil && o.Revision != "" {
+			switch {
+			case cur.Name == o.Revision:
+				note = "the current one"
+			case o.UpdatePolicy == "Manual":
+				note = "not the current one, " + cur.Name + "; it stays until it is moved by hand"
+			default:
+				note = "not the current one, " + cur.Name
+			}
+		}
+		r.ref("Composition revision", o.Revision, note, "CompositionRevision")
 	case semantics.RoleManaged:
 		r.ref("Provider", o.Provider, "installed this kind", "Provider")
 		r.providerConfig()
@@ -230,7 +243,10 @@ func (r *relator) coreRelations() {
 		}
 		if o.Kind == "Composition" {
 			r.link("Composites rendered from it", terms("role", semantics.RoleComposite, "composition", o.Name))
+			r.revisionsInUse(o.Name)
 			r.link("Revisions", terms("kind", "CompositionRevision", "label", "crossplane.io/composition-name="+o.Name))
+		} else {
+			r.link("Composites on this revision", terms("role", semantics.RoleComposite, "revision", o.Name))
 		}
 	case "Usage", "ClusterUsage":
 		r.usageEnd("Protects", c.Of, "cannot be deleted while this usage exists")
@@ -242,6 +258,55 @@ func (r *relator) coreRelations() {
 		case "Configuration", "Provider", "Function":
 			r.ref("Installed by", own.Name, "", own.Kind)
 		}
+	}
+}
+
+// currentRevision is the newest revision of a composition: the one a
+// composite moves to, unless it is told to stay where it is.
+func (r *relator) currentRevision(composition string) *semantics.Obj {
+	if composition == "" {
+		return nil
+	}
+	var cur *semantics.Obj
+	for _, rev := range r.core("CompositionRevision") {
+		if rev.Core.CompositionName == composition && (cur == nil || rev.Core.Revision > cur.Core.Revision) {
+			cur = rev
+		}
+	}
+	return cur
+}
+
+// revisionsInUse says how a composition's composites are spread over its
+// revisions: after a change, which have moved to the new one and which
+// have not, and how each group is doing.
+func (r *relator) revisionsInUse(composition string) {
+	q := terms("role", semantics.RoleComposite, "composition", composition)
+	res := r.ix.Query(q, nil, 0)
+	cur := r.currentRevision(composition)
+	names := make([]string, 0, len(res.Facets["revision"]))
+	for name := range res.Facets["revision"] {
+		names = append(names, name)
+	}
+	// The current revision first, then the others, newest name first.
+	sort.Slice(names, func(i, j int) bool {
+		ci, cj := cur != nil && names[i] == cur.Name, cur != nil && names[j] == cur.Name
+		if ci != cj {
+			return ci
+		}
+		return names[i] > names[j]
+	})
+	for _, name := range names {
+		label := "On " + name
+		switch {
+		case cur != nil && name == cur.Name:
+			label += ", the current revision"
+		case r.named(name, "CompositionRevision") == nil:
+			label += ", a revision that no longer exists"
+		default:
+			label += ", an older revision"
+		}
+		lq := terms("role", semantics.RoleComposite, "composition", composition, "revision", name)
+		r.lnks = append(r.lnks, link{label, lq.String(), res.Facets["revision"][name], res.Unready["revision"][name]})
 	}
 }
 

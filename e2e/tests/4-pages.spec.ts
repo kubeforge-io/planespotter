@@ -94,7 +94,7 @@ test.describe("getting around", () => {
       await expect(page.locator("header nav a.on")).toHaveText(link);
     }
     await expect(page.locator("header .cluster")).toHaveText("e2e-cluster");
-    await expect(page.locator(".sync")).toContainText("live · 53 resources · 18 kinds");
+    await expect(page.locator(".sync")).toContainText("live · 54 resources · 18 kinds");
   });
 
   test("a deep link opens what it names", async ({ page }) => {

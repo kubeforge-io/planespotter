@@ -90,9 +90,12 @@ type Obj struct {
 	Config      string
 	Composition string
 	Revision    string
-	Finalizers  []string
-	Deleting    bool
-	Paused      bool
+	// UpdatePolicy says whether a composite moves to a new revision of its
+	// composition by itself (Automatic, the default) or stays (Manual).
+	UpdatePolicy string
+	Finalizers   []string
+	Deleting     bool
+	Paused       bool
 
 	// State and Summary are derived by Project.
 	State State
@@ -166,6 +169,8 @@ type Slim struct {
 		ClaimRef               *Ref     `json:"claimRef"`
 		CompositionRef         *nameRef `json:"compositionRef"`
 		CompositionRevisionRef *nameRef `json:"compositionRevisionRef"`
+		// Automatic or Manual: whether it follows new revisions.
+		CompositionUpdatePolicy string `json:"compositionUpdatePolicy"`
 		// Claims point at their composite.
 		ResourceRef *Ref `json:"resourceRef"`
 		// Managed resources.
@@ -178,6 +183,8 @@ type Slim struct {
 			ResourceRefs           []Ref    `json:"resourceRefs"`
 			CompositionRef         *nameRef `json:"compositionRef"`
 			CompositionRevisionRef *nameRef `json:"compositionRevisionRef"`
+			// Automatic or Manual: whether it follows new revisions.
+			CompositionUpdatePolicy string `json:"compositionUpdatePolicy"`
 		} `json:"crossplane"`
 	} `json:"spec"`
 	Status struct {
@@ -234,9 +241,12 @@ func Project(s *Slim, kindID, role string, in *Interner) *Obj {
 	}
 
 	// One model for both ref shapes: v2's spec.crossplane wins when present.
-	refs, comp, rev := s.Spec.ResourceRefs, s.Spec.CompositionRef, s.Spec.CompositionRevisionRef
+	refs, comp, rev, policy := s.Spec.ResourceRefs, s.Spec.CompositionRef, s.Spec.CompositionRevisionRef, s.Spec.CompositionUpdatePolicy
 	if x := s.Spec.Crossplane; x != nil {
-		refs, comp, rev = x.ResourceRefs, x.CompositionRef, x.CompositionRevisionRef
+		refs, comp, rev, policy = x.ResourceRefs, x.CompositionRef, x.CompositionRevisionRef, x.CompositionUpdatePolicy
+	}
+	if role == RoleComposite || role == RoleClaim {
+		o.UpdatePolicy = in.S(policy)
 	}
 	if s.Spec.ResourceRef != nil {
 		refs = []Ref{*s.Spec.ResourceRef}

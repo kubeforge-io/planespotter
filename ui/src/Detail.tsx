@@ -133,6 +133,9 @@ export function Detail({ uid }: { uid: string }) {
             <Fact k="Version"><Enum v={obj.apiVersion.split("/").pop()!} /></Fact>
             <Fact k="Scope">{obj.namespace ? <span className="mono">{obj.namespace}</span> : <Enum v="cluster" />}</Fact>
             <Fact k="Created"><Ago t={obj.created} suffix=" ago" /></Fact>
+            {obj.updatePolicy === "Manual" && (
+              <Fact k="Revision updates"><Enum v="Manual" tone="warn" title="It stays on its composition revision until it is moved by hand" /></Fact>
+            )}
             {obj.externalName && <Fact k="External name"><span className="mono">{obj.externalName}</span></Fact>}
           </div>
         }

@@ -308,6 +308,7 @@ function Sidebar({ page, all, q, toggle, clear }: { page: Page | null; all: Page
       <Values title="Namespace" hint="Cluster-scoped resources have none" k="ns" totals={whole.facets.namespace} counts={f.namespace} unready={showBad ? u.namespace : undefined} q={q} toggle={toggle} clear={clear} />
       <Values title="Provider" hint="The provider that reconciles a managed resource" k="provider" totals={whole.facets.provider} counts={f.provider} unready={showBad ? u.provider : undefined} q={q} toggle={toggle} clear={clear} closed />
       <Values title="Composition" hint="The composition a composite resource was made from" k="composition" totals={whole.facets.composition} counts={f.composition} unready={showBad ? u.composition : undefined} q={q} toggle={toggle} clear={clear} closed />
+      <Values title="Composition revision" hint="The revision of its composition a composite is on" k="revision" totals={whole.facets.revision} counts={f.revision} unready={showBad ? u.revision : undefined} q={q} toggle={toggle} clear={clear} closed />
       <Values title="Provider config" hint="The provider config a managed resource uses" k="config" label={configLabel} totals={whole.facets.providerconfig} counts={f.providerconfig} unready={showBad ? u.providerconfig : undefined} q={q} toggle={toggle} clear={clear} closed />
     </aside>
   );

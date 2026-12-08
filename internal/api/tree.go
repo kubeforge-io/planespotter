@@ -33,6 +33,7 @@ type detail struct {
 	ProviderConfig string            `json:"providerConfig,omitempty"`
 	Composition    string            `json:"composition,omitempty"`
 	Revision       string            `json:"revision,omitempty"`
+	UpdatePolicy   string            `json:"updatePolicy,omitempty"`
 	Finalizers     []string          `json:"finalizers,omitempty"`
 	Generation     int64             `json:"generation"`
 	Observed       int64             `json:"observedGeneration,omitempty"`
@@ -68,7 +69,7 @@ func object(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := detail{row: toRow(o), Conditions: conditions(o), ExternalName: o.ExternalName, ProviderConfig: o.ProviderConfig,
-		Composition: o.Composition, Revision: o.Revision, Finalizers: o.Finalizers, Generation: o.Generation,
+		Composition: o.Composition, Revision: o.Revision, UpdatePolicy: o.UpdatePolicy, Finalizers: o.Finalizers, Generation: o.Generation,
 		Observed: o.ObservedGeneration, Ancestors: []row{}}
 	if len(o.Labels) > 0 {
 		d.Labels = make(map[string]string, len(o.Labels))

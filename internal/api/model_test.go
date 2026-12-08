@@ -394,3 +394,82 @@ func TestPipeline(t *testing.T) {
 		}
 	}
 }
+
+// After a composition changes, the question is which composites moved to
+// the new revision and which did not.
+func TestCompositionRevisions(t *testing.T) {
+	ix := index.New()
+	for _, k := range []index.Kind{
+		{ID: "compositions", Group: "apiextensions.crossplane.io", Kind: "Composition", Role: semantics.RoleCore},
+		{ID: "revisions", Group: "apiextensions.crossplane.io", Kind: "CompositionRevision", Role: semantics.RoleCore},
+		{ID: "xdbs", Group: "acme.example.org", Kind: "XDatabase", Role: semantics.RoleComposite},
+	} {
+		ix.SetKind(k)
+	}
+	const av = "apiextensions.crossplane.io/v1"
+	ix.Put("compositions", &semantics.Obj{UID: "comp", APIVersion: av, Kind: "Composition", Name: "db", Role: semantics.RoleCore, State: semantics.Healthy, Core: &semantics.Core{}})
+	for n, name := range []string{"db-aaa", "db-bbb"} {
+		ix.Put("revisions", &semantics.Obj{UID: name, APIVersion: av, Kind: "CompositionRevision", Name: name, Role: semantics.RoleCore, State: semantics.Healthy,
+			Core: &semantics.Core{CompositionName: "db", Revision: int64(n + 1)}})
+	}
+	xr := func(uid, rev, policy string, st semantics.State) {
+		ix.Put("xdbs", &semantics.Obj{UID: uid, APIVersion: "acme.example.org/v1", Kind: "XDatabase", Name: uid, Role: semantics.RoleComposite, State: st,
+			Composition: "db", Revision: rev, UpdatePolicy: policy})
+	}
+	xr("moved-1", "db-bbb", "", semantics.Healthy)
+	xr("moved-2", "db-bbb", "", semantics.Unhealthy)
+	xr("behind", "db-aaa", "", semantics.Healthy)
+	xr("pinned", "db-aaa", "Manual", semantics.Healthy)
+	xr("lost", "db-000", "", semantics.Healthy)
+	s := httptest.NewServer(New(ix, nil, fstest.MapFS{}, Info{}))
+	defer s.Close()
+
+	has := func(uid string, lines ...string) {
+		t.Helper()
+		got := "\n" + strings.Join(relations(t, s, uid), "\n") + "\n"
+		for _, l := range lines {
+			if !strings.Contains(got, "\n"+l+"\n") {
+				t.Errorf("%s: missing %q in%s", uid, l, got)
+			}
+		}
+	}
+	// The composition: its composites by revision, the current one first.
+	has("comp", "Composites rendered from it=5/1",
+		"On db-bbb, the current revision=2/1", "On db-aaa, an older revision=2/0", "On db-000, a revision that no longer exists=1/0")
+	has("db-aaa", "Composites on this revision=2/0")
+
+	// A composite says whether it is on the current revision, and whether it will move.
+	note := func(uid string) string {
+		var d struct {
+			UpdatePolicy string
+			Related      []struct{ Label, Note string }
+		}
+		get(t, s.URL+"/api/v1/objects/"+uid, &d)
+		for _, r := range d.Related {
+			if r.Label == "Composition revision" {
+				return r.Note
+			}
+		}
+		return ""
+	}
+	for uid, want := range map[string]string{
+		"moved-1": "the current one",
+		"behind":  "not the current one, db-bbb",
+		"pinned":  "not the current one, db-bbb; it stays until it is moved by hand",
+		"lost":    "not the current one, db-bbb (not found)",
+	} {
+		if got := note(uid); got != want {
+			t.Errorf("%s: %q, want %q", uid, got, want)
+		}
+	}
+
+	// And the list can be cut by revision.
+	var page struct {
+		Total  int
+		Facets map[string]map[string]int
+	}
+	get(t, s.URL+"/api/v1/objects?q=composition:db+revision:db-aaa", &page)
+	if page.Total != 2 || page.Facets["revision"]["db-bbb"] != 2 {
+		t.Errorf("revision:db-aaa selects %d; revision facet %v", page.Total, page.Facets["revision"])
+	}
+}

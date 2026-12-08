@@ -14,7 +14,9 @@ import (
 //	Packages   provider-aws (healthy, one old revision), provider-gcp (not
 //	           healthy), two functions, one configuration, the Lock
 //	APIs       XDatabase with two compositions (one calls a function that
-//	           is not installed), XCache with no composition at all
+//	           is not installed), XCache with no composition at all.
+//	           xdatabase-aws has two revisions; its composites are spread
+//	           over both, and one names a revision that is gone
 //	Configs    one ClusterProviderConfig for aws; none for gcp, so every
 //	           gcp resource points at a config that does not exist
 //	Kinds      Bucket exists in two groups (aws and gcp); Workspace may not
@@ -178,17 +180,22 @@ func fixture(s *server) {
 	xrd("XCache", "xcaches") // nothing implements it
 	template := obj{"apiVersion": "gotemplating.fn.crossplane.io/v1beta1", "kind": "GoTemplate", "source": "Inline",
 		"inline": obj{"template": "apiVersion: s3.aws.m.example.org/v1beta1\nkind: Bucket\nmetadata:\n  name: {{ .observed.composite.resource.metadata.name }}-data\n"}}
-	composition := func(name string, steps ...obj) {
+	composition := func(name string, revisions int, steps ...obj) {
 		m := obj{"ownerReferences": installed["ownerReferences"]}
 		spec := obj{"compositeTypeRef": obj{"apiVersion": plat + "/v1", "kind": "XDatabase"}, "mode": "Pipeline", "pipeline": steps}
 		b.put(ext+"/v1", "Composition", "", name, 600, m, spec)
-		b.put(ext+"/v1", "CompositionRevision", "", name+"-rev1", 600, obj{"labels": obj{"crossplane.io/composition-name": name}}, obj{"revision": 1, "compositeTypeRef": spec["compositeTypeRef"], "mode": "Pipeline", "pipeline": steps},
-			cond("ValidPipeline", "True", "ValidPipeline", "", 600))
+		for n := 1; n <= revisions; n++ {
+			b.put(ext+"/v1", "CompositionRevision", "", fmt.Sprintf("%s-rev%d", name, n), float64(600/n), obj{"labels": obj{"crossplane.io/composition-name": name}},
+				obj{"revision": n, "compositeTypeRef": spec["compositeTypeRef"], "mode": "Pipeline", "pipeline": steps},
+				cond("ValidPipeline", "True", "ValidPipeline", "", float64(600/n)))
+		}
 	}
-	composition("xdatabase-aws",
+	// xdatabase-aws was changed once: rev2 is current, and not every
+	// composite has moved to it.
+	composition("xdatabase-aws", 2,
 		obj{"step": "render", "functionRef": obj{"name": "function-go-templating"}, "input": template},
 		obj{"step": "ready", "functionRef": obj{"name": "function-auto-ready"}})
-	composition("xdatabase-gcp",
+	composition("xdatabase-gcp", 1,
 		obj{"step": "render", "functionRef": obj{"name": "function-go-templating"}, "input": template},
 		obj{"step": "ready", "functionRef": obj{"name": "function-auto-redy"}}) // a typo: not installed
 	mrd := func(name, state string, c obj) {
@@ -240,8 +247,22 @@ func fixture(s *server) {
 		if !ready {
 			r = cond("Ready", "False", "Unavailable", "", 3)
 		}
+		// Composites follow their composition to its newest revision,
+		// except: billing has not been reconciled since the change, reports
+		// is told to stay, and shard-4 names a revision that was removed.
+		xp := obj{"compositionRef": obj{"name": comp}, "compositionRevisionRef": obj{"name": comp + "-rev2"}, "resourceRefs": refs}
+		switch name {
+		case "search":
+			xp["compositionRevisionRef"] = obj{"name": comp + "-rev1"} // xdatabase-gcp has one revision
+		case "billing":
+			xp["compositionRevisionRef"] = obj{"name": comp + "-rev1"}
+		case "reports":
+			xp["compositionRevisionRef"], xp["compositionUpdatePolicy"] = obj{"name": comp + "-rev1"}, "Manual"
+		case "shard-4":
+			xp["compositionRevisionRef"] = obj{"name": comp + "-rev0"}
+		}
 		return b.put(plat+"/v1", "XDatabase", ns, name, hoursOld, nil,
-			obj{"crossplane": obj{"compositionRef": obj{"name": comp}, "compositionRevisionRef": obj{"name": comp + "-rev1"}, "resourceRefs": refs}, "size": "small"},
+			obj{"crossplane": xp, "size": "small"},
 			cond("Synced", "True", "ReconcileSuccess", "", 40), r)
 	}
 	failing := func(msg string, a ...any) []obj {

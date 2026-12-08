@@ -153,6 +153,30 @@ test.describe("Crossplane's own objects", () => {
     await expect(steps.nth(0).locator("pre")).toContainText("kind: GoTemplate");
   });
 
+  test("a composition says which revision its composites are on", async ({ page }) => {
+    await page.goto(at("uid-xdatabase-aws"));
+    const row = (label: string) => page.locator(".kv dt", { hasText: label }).locator("xpath=following-sibling::dd[1]");
+    await expect(row("Composites rendered from it")).toContainText("8");
+    // Five have moved to the new revision; two have not, one of them failing;
+    // one names a revision that was removed.
+    await expect(row("On xdatabase-aws-rev2, the current revision")).toContainText("5");
+    await expect(row("On xdatabase-aws-rev1, an older revision")).toContainText("2");
+    await expect(row("On xdatabase-aws-rev1, an older revision")).toContainText("1 not ready");
+    await expect(row("On xdatabase-aws-rev0, a revision that no longer exists")).toContainText("1");
+    await row("On xdatabase-aws-rev1, an older revision").getByRole("link").first().click();
+    await expect(page.locator(".strip .big")).toHaveText("2");
+  });
+
+  test("a composite says whether it is on the current revision, and whether it will move", async ({ page }) => {
+    await page.goto(at("uid-team-a-orders"));
+    await expect(page.locator(".kv")).toContainText("the current one");
+    await page.goto(at("uid-team-a-billing"));
+    await expect(page.locator(".kv")).toContainText("not the current one, xdatabase-aws-rev2");
+    await page.goto(at("uid-team-b-reports"));
+    await expect(page.locator(".kv")).toContainText("it stays until it is moved by hand");
+    await expect(page.locator(".hero .facts")).toContainText("Manual");
+  });
+
   test("a healthy pipeline says so", async ({ page }) => {
     await page.goto(at("uid-xdatabase-aws"));
     await expect(page.locator(".pipeline > p")).toContainText("Every function they call is installed and healthy");

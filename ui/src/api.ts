@@ -72,6 +72,7 @@ export interface ObjectDetail extends Row {
   providerConfig?: string;
   composition?: string;
   revision?: string;
+  updatePolicy?: string;
   ancestors: Row[];
   related: Relation[];
   links: ListLink[];

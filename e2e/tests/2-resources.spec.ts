@@ -3,9 +3,9 @@ import { expect, expectNoOverflow, option, q, rows, section, test, total } from 
 test.describe("resources", () => {
   test("lists everything, name first after state", async ({ page }) => {
     await page.goto("/resources");
-    await expect(total(page)).toHaveText("53");
+    await expect(total(page)).toHaveText("54");
     await expect(page.locator("main .t thead th")).toHaveText(["State", "Name", "Namespace", "Kind", "Synced", "Ready", "Since", "Message", "Age"]);
-    await expect(rows(page)).toHaveCount(53);
+    await expect(rows(page)).toHaveCount(54);
     await expectNoOverflow(page);
   });
 
@@ -37,7 +37,7 @@ test.describe("resources", () => {
     // Its own section still counts as if nothing in it were chosen.
     await expect(section(page, "In Crossplane").locator(".cat").filter({ hasText: "Managed resources" })).toContainText("22");
     await section(page, "In Crossplane").getByRole("button", { name: "clear" }).click();
-    await expect(total(page)).toHaveText("53");
+    await expect(total(page)).toHaveText("54");
   });
 
   test("values of one section add up, sections narrow each other", async ({ page }) => {
@@ -86,6 +86,22 @@ test.describe("resources", () => {
     await expect(configs.locator("li")).toHaveCount(2);
     await expect(configs.locator("li").filter({ hasText: "not found" })).toContainText("1");
     await expect(configs.locator("li").filter({ hasText: "aws.m.example.org" })).toContainText("21");
+  });
+
+  test("composites can be cut by the revision they are on", async ({ page }) => {
+    await page.goto("/resources?q=composition:xdatabase-aws");
+    const revisions = section(page, "Composition revision");
+    await revisions.locator("h3 .fold").click();
+    // Every revision composites are on, in the whole cluster; the one of
+    // another composition is greyed, since nothing here is on it.
+    await expect(revisions.locator("li")).toHaveCount(4);
+    await expect(option(page, "xdatabase-gcp-rev1")).toHaveClass(/zero/);
+    await option(page, "xdatabase-aws-rev1").click();
+    expect(q(page)).toBe("composition:xdatabase-aws revision:xdatabase-aws-rev1");
+    await expect(total(page)).toHaveText("2");
+    // The other revisions are still there to switch to.
+    await expect(revisions.locator("li")).toHaveCount(4);
+    await expect(option(page, "xdatabase-aws-rev2")).not.toHaveClass(/zero/);
   });
 
   test("the filter offers keys, then values with counts", async ({ page }) => {
@@ -150,7 +166,7 @@ test.describe("resources", () => {
     await expect(page.locator(".hero h2")).toContainText(name);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await page.goBack();
-    await expect(rows(page)).toHaveCount(53);
+    await expect(rows(page)).toHaveCount(54);
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
   });
 
@@ -211,7 +227,7 @@ test.describe("resources, with a bad filter", () => {
     await expect(page.getByText("Loading")).toHaveCount(0);
     await expect(page.locator(".facets section")).not.toHaveCount(0);
     await page.getByRole("button", { name: "Clear the filter" }).click();
-    await expect(total(page)).toHaveText("53");
+    await expect(total(page)).toHaveText("54");
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 });
