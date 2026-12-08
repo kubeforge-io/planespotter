@@ -34,7 +34,7 @@ type Query struct {
 // kind's own name has no dot, so the two spellings cannot be confused.
 const KindInGroup = "kind.group"
 
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "config", "provider", "label", "text", "since", "age"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "revision", "providerconfig", "config", "provider", "label", "text", "since", "age"}
 
 // Aliases are other spellings of a key. A column is headed Namespace, so
 // namespace: has to work; ns: is what gets typed.
@@ -69,6 +69,7 @@ var Docs = []KeyDoc{
 	{Key: "provider", Doc: "The provider that reconciles it"},
 	{Key: "providerconfig", Doc: "The provider config it uses"},
 	{Key: "composition", Doc: "The composition it was made from"},
+	{Key: "revision", Doc: "The composition revision it is on"},
 	{Key: "label", Doc: "A label, as key or key=value"},
 	{Key: "since", Doc: "How long it has been in its state: <1h, >7d", Values: []string{"<15m", "<1h", "<24h", ">24h", ">7d"}},
 	{Key: "age", Doc: "How long ago it was created: <1h, >30d", Values: []string{"<1h", "<24h", "<7d", ">7d", ">30d"}},
@@ -308,6 +309,8 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 		return o.ErrorID, true
 	case "composition":
 		return o.Composition, true
+	case "revision":
+		return o.Revision, true
 	case "providerconfig":
 		return o.ProviderConfig, true
 	case "config":
