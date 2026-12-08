@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,6 +58,25 @@ func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	})
 	mux.Handle("/", spa(ui))
 	return readOnly(headers(mux))
+}
+
+// LocalOnly refuses a request that was not addressed to this machine by
+// name. A local instance listens on 127.0.0.1 only, but a web page open in
+// the same browser can still reach it by pointing a name of its own at
+// 127.0.0.1; such a request carries that name as its Host, and is refused.
+func LocalOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		switch strings.Trim(host, "[]") {
+		case "127.0.0.1", "localhost", "::1":
+			next.ServeHTTP(w, r)
+		default:
+			writeError(w, http.StatusForbidden, "this instance answers on localhost only")
+		}
+	})
 }
 
 // readOnly rejects every method that could change something, before any
@@ -186,8 +206,19 @@ func suggest(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"values": ix.Values(q, key, p.Get("v"), 12)})
 }
 
-// spa serves the built UI, and index.html for any path that is not a file so
-// deep links load the application.
+// pages are the paths the UI itself routes. Anything else that is not a file
+// does not exist, and is answered so: a scraper asking for /metrics gets a
+// 404 it understands, not a page of HTML with a 200.
+func isPage(path string) bool {
+	switch path {
+	case "/", "/resources", "/apis", "/packages", "/errors":
+		return true
+	}
+	return strings.HasPrefix(path, "/o/")
+}
+
+// spa serves the built UI, and index.html for the UI's own paths so deep
+// links load the application.
 func spa(ui fs.FS) http.Handler {
 	files := http.FileServerFS(ui)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +227,10 @@ func spa(ui fs.FS) http.Handler {
 			name = "index.html"
 		}
 		if _, err := fs.Stat(ui, name); err != nil {
+			if !isPage(r.URL.Path) {
+				http.NotFound(w, r)
+				return
+			}
 			page, err := fs.ReadFile(ui, "index.html")
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
