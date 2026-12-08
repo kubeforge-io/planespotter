@@ -9,7 +9,9 @@ package query
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kubeforge-io/planespotter/internal/semantics"
 )
@@ -32,7 +34,7 @@ type Query struct {
 // kind's own name has no dot, so the two spellings cannot be confused.
 const KindInGroup = "kind.group"
 
-var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "config", "provider", "label", "text"}
+var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "providerconfig", "config", "provider", "label", "text", "since", "age"}
 
 // Aliases are other spellings of a key. A column is headed Namespace, so
 // namespace: has to work; ns: is what gets typed.
@@ -68,6 +70,50 @@ var Docs = []KeyDoc{
 	{Key: "providerconfig", Doc: "The provider config it uses"},
 	{Key: "composition", Doc: "The composition it was made from"},
 	{Key: "label", Doc: "A label, as key or key=value"},
+	{Key: "since", Doc: "How long it has been in its state: <1h, >7d", Values: []string{"<15m", "<1h", "<24h", ">24h", ">7d"}},
+	{Key: "age", Doc: "How long ago it was created: <1h, >30d", Values: []string{"<1h", "<24h", "<7d", ">7d", ">30d"}},
+}
+
+// Span is what a since: or age: term asks for: less than, or more than, a
+// length of time.
+type Span struct {
+	More bool
+	D    time.Duration
+}
+
+// ParseSpan reads <1h, >7d or 30m (which means <30m). Units are s, m, h, d
+// and w.
+func ParseSpan(v string) (Span, error) {
+	var sp Span
+	switch {
+	case strings.HasPrefix(v, ">"):
+		sp.More, v = true, v[1:]
+	case strings.HasPrefix(v, "<"):
+		v = v[1:]
+	}
+	if len(v) < 2 {
+		return sp, fmt.Errorf("want a time such as <1h or >7d")
+	}
+	n, err := strconv.ParseFloat(v[:len(v)-1], 64)
+	unit, ok := map[byte]time.Duration{'s': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour, 'w': 7 * 24 * time.Hour}[v[len(v)-1]]
+	if err != nil || !ok || n < 0 {
+		return sp, fmt.Errorf("want a time such as <1h or >7d")
+	}
+	sp.D = time.Duration(n * float64(unit))
+	return sp, nil
+}
+
+// holds reports whether a moment, as Unix seconds, is within or beyond the
+// span, counted back from now. A moment that is not known is neither.
+func (sp Span) holds(at int64) bool {
+	if at == 0 {
+		return false
+	}
+	ago := time.Since(time.Unix(at, 0))
+	if sp.More {
+		return ago > sp.D
+	}
+	return ago <= sp.D
 }
 
 func oneOf(list []string, v string) bool {
@@ -115,6 +161,10 @@ func Parse(s string) (Query, error) {
 		case "state":
 			if !oneOf(States, t.Value) {
 				return q, fmt.Errorf("state is one of %s; got %q", strings.Join(States, ", "), t.Value)
+			}
+		case "since", "age":
+			if _, err := ParseSpan(t.Value); err != nil {
+				return q, fmt.Errorf("%s:%s: %v", t.Key, t.Value, err)
 			}
 		case "category":
 			if !oneOf(Categories, t.Value) {
@@ -299,6 +349,15 @@ func match(o *semantics.Obj, key, value string) bool {
 	switch key {
 	case "name", "text":
 		return strings.Contains(o.Name, value) // Parse lower-cased the value
+	case "since", "age":
+		sp, err := ParseSpan(value)
+		if err != nil {
+			return false
+		}
+		if key == "age" {
+			return sp.holds(o.Created)
+		}
+		return sp.holds(o.Since)
 	case "label":
 		k, want, hasValue := strings.Cut(value, "=")
 		got, ok := o.Label(k)

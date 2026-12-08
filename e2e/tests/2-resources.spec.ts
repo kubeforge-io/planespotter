@@ -154,6 +154,44 @@ test.describe("resources", () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
   });
 
+  test("orders by how long ago something changed, and back", async ({ page }) => {
+    await page.goto("/resources?q=category:managed");
+    const since = page.locator("main .t thead th").filter({ hasText: "Since" });
+    const first = rows(page).first().locator("td.name");
+    await expect(since).toHaveAttribute("aria-sort", "none");
+    await expect(first).toHaveText("billing-access"); // by namespace and name
+    await since.getByRole("button").click();
+    await expect(page).toHaveURL(/sort=since/);
+    await expect(since).toHaveAttribute("aria-sort", "ascending");
+    await expect(first).toHaveText("staging-data"); // synced minutes ago
+    await since.getByRole("button").click();
+    await expect(page).toHaveURL(/sort=-since/);
+    await expect(first).toHaveText("staging-frozen"); // ready, and paused, for days
+    await since.getByRole("button").click();
+    await expect(page).not.toHaveURL(/sort=/);
+    await expect(first).toHaveText("billing-access");
+    // The filter is kept through all of it, and the order is in the address.
+    expect(q(page)).toBe("category:managed");
+    await page.goto("/resources?sort=-age&q=category:composite");
+    await expect(page.getByRole("columnheader", { name: "Age", exact: true })).toHaveAttribute("aria-sort", "descending");
+    await expect(first).toHaveText("reports"); // the oldest composite
+  });
+
+  test("filters by how long ago something changed", async ({ page }) => {
+    await page.goto("/resources");
+    const input = page.getByRole("textbox", { name: "Filter resources" });
+    await input.fill("since:");
+    await expect(page.locator(".suggest [role=option]").first()).toContainText("<15m");
+    await input.fill("since:<1h");
+    await input.press("Enter");
+    await expect(total(page)).toHaveText("1");
+    await expect(rows(page).first().locator("td.name")).toHaveText("staging-data");
+    await input.fill("category:managed since:>2d");
+    await input.press("Enter");
+    await expect(total(page)).toHaveText("1");
+    await expect(rows(page).first().locator("td.name")).toHaveText("staging-frozen");
+  });
+
   test("fits a laptop", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/resources?q=state:unhealthy");
@@ -168,8 +206,8 @@ test.describe("resources, with a bad filter", () => {
   test.use({ allowErrors: true });
 
   test("a filter that cannot be read says so and can be cleared", async ({ page }) => {
-    await page.goto("/resources?q=since:1h");
-    await expect(page.getByRole("alert")).toContainText('unknown filter "since"');
+    await page.goto("/resources?q=owner:me");
+    await expect(page.getByRole("alert")).toContainText('unknown filter "owner"');
     await expect(page.getByText("Loading")).toHaveCount(0);
     await expect(page.locator(".facets section")).not.toHaveCount(0);
     await page.getByRole("button", { name: "Clear the filter" }).click();

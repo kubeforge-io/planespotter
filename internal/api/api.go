@@ -163,7 +163,16 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	res := ix.Query(q, after, limit)
+	var order index.Order
+	switch s := p.Get("sort"); s {
+	case "":
+	case "since", "-since", "age", "-age":
+		order = index.Order{By: strings.TrimPrefix(s, "-"), Oldest: strings.HasPrefix(s, "-")}
+	default:
+		writeError(w, http.StatusBadRequest, "sort is one of since, -since, age, -age")
+		return
+	}
+	res := ix.QueryOrdered(q, order, after, limit)
 	out := struct {
 		Query  string                    `json:"query"`
 		Total  int                       `json:"total"`

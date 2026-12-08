@@ -95,7 +95,11 @@ type Obj struct {
 	Paused      bool
 
 	// State and Summary are derived by Project.
-	State   State
+	State State
+	// Since is when the object got into the state it is in: the last
+	// transition of the condition that says how it is doing. Zero for an
+	// object that reports no such condition.
+	Since   int64
 	Summary string // the message of the condition that makes it unhealthy
 	// ErrorText is Summary with identifiers removed, and ErrorID its short
 	// name: resources failing the same way share both.
