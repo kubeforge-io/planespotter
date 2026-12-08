@@ -357,3 +357,84 @@ func TestFacetsKeepTheirOptions(t *testing.T) {
 		t.Errorf("unready by category = %s", got)
 	}
 }
+
+// A provider config is its kind, group, namespace and name. "default" is
+// the name of nearly every one of them, so the name alone says nothing.
+func TestProviderConfigIdentity(t *testing.T) {
+	ix := New()
+	mr := func(uid, apiVersion, ns, name, kind string) *semantics.Obj {
+		return &semantics.Obj{UID: uid, APIVersion: apiVersion, Kind: "Bucket", Namespace: ns, Name: uid, Role: semantics.RoleManaged,
+			State: semantics.Healthy, ProviderConfig: name, ProviderConfigKind: kind}
+	}
+	ix.SetKind(Kind{ID: "mrs", Role: semantics.RoleManaged})
+	// Resources can be read before the kinds of config are known.
+	ix.Put("mrs", mr("early", "s3.aws.upbound.io/v1", "", "default", ""))
+	if got, _ := ix.Get("early"); got.Config != "?ProviderConfig/default" {
+		t.Errorf("before any kind of config is known: %q", got.Config)
+	}
+
+	for _, k := range []Kind{
+		{ID: "aws.upbound.io/providerconfigs", Group: "aws.upbound.io", Kind: "ProviderConfig", Role: semantics.RoleProvider},
+		{ID: "aws.m.upbound.io/providerconfigs", Group: "aws.m.upbound.io", Kind: "ProviderConfig", Namespaced: true, Role: semantics.RoleProvider},
+		{ID: "aws.m.upbound.io/clusterproviderconfigs", Group: "aws.m.upbound.io", Kind: "ClusterProviderConfig", Role: semantics.RoleProvider},
+		{ID: "gcp.upbound.io/providerconfigs", Group: "gcp.upbound.io", Kind: "ProviderConfig", Role: semantics.RoleProvider},
+		{ID: "aws.upbound.io/providerconfigusages", Group: "aws.upbound.io", Kind: "ProviderConfigUsage", Role: semantics.RoleProvider},
+	} {
+		ix.SetKind(k)
+	}
+	ix.Put("mrs", mr("legacy", "s3.aws.upbound.io/v1", "", "default", ""))
+	ix.Put("mrs", mr("cluster", "s3.aws.m.upbound.io/v1", "team-a", "default", "ClusterProviderConfig"))
+	ix.Put("mrs", mr("defaulted", "s3.aws.m.upbound.io/v1", "team-a", "default", ""))
+	ix.Put("mrs", mr("own", "s3.aws.m.upbound.io/v1", "team-a", "default", "ProviderConfig"))
+	ix.Put("mrs", mr("other-ns", "s3.aws.m.upbound.io/v1", "team-b", "default", "ProviderConfig"))
+	ix.Put("mrs", mr("gcp", "storage.gcp.upbound.io/v1", "", "default", ""))
+	ix.Put("mrs", mr("azure", "storage.azure.upbound.io/v1", "", "default", ""))
+	ix.Put("mrs", mr("root", "aws.upbound.io/v1", "", "default", "")) // a kind in the provider's base group itself
+
+	for uid, want := range map[string]string{
+		"early":     "ProviderConfig.aws.upbound.io/default", // named again once the kind was known
+		"legacy":    "ProviderConfig.aws.upbound.io/default",
+		"root":      "ProviderConfig.aws.upbound.io/default",
+		"cluster":   "ClusterProviderConfig.aws.m.upbound.io/default",
+		"defaulted": "ClusterProviderConfig.aws.m.upbound.io/default",
+		"own":       "ProviderConfig.aws.m.upbound.io/team-a/default",
+		"other-ns":  "ProviderConfig.aws.m.upbound.io/team-b/default",
+		"gcp":       "ProviderConfig.gcp.upbound.io/default",
+		"azure":     "?ProviderConfig/default", // no such kind of config in the cluster
+	} {
+		if got, _ := ix.Get(uid); got.Config != want {
+			t.Errorf("%s uses %q, want %q", uid, got.Config, want)
+		}
+	}
+
+	// The config objects carry the same name, so a config finds its users.
+	ix.SetKind(Kind{ID: "aws.m.upbound.io/providerconfigs"})
+	ix.Put("aws.m.upbound.io/providerconfigs", &semantics.Obj{UID: "pc", APIVersion: "aws.m.upbound.io/v1beta1", Kind: "ProviderConfig",
+		Namespace: "team-a", Name: "default", Role: semantics.RoleProvider})
+	pc, _ := ix.Get("pc")
+	if pc.Config != "ProviderConfig.aws.m.upbound.io/team-a/default" {
+		t.Errorf("the config itself is %q", pc.Config)
+	}
+	count := func(s string) int {
+		q, err := query.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ix.Query(q, nil, 0).Total
+	}
+	if n := count("role:managed providerconfig:default"); n != 9 {
+		t.Errorf("the name alone selects %d, want all 9", n)
+	}
+	if n := count("role:managed config:" + pc.Config); n != 1 {
+		t.Errorf("the config's own users: %d, want 1", n)
+	}
+	if n := count("role:managed config:ProviderConfig.aws.upbound.io/default"); n != 3 {
+		t.Errorf("users of the legacy aws config: %d, want 3", n)
+	}
+	// The sidebar counts configs apart, the missing one included.
+	q, _ := query.Parse("role:managed")
+	facet := ix.Query(q, nil, 0).Facets["providerconfig"]
+	if len(facet) != 6 || facet["?ProviderConfig/default"] != 1 || facet["ClusterProviderConfig.aws.m.upbound.io/default"] != 2 {
+		t.Errorf("provider config facet = %v", facet)
+	}
+}

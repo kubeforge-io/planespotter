@@ -79,11 +79,20 @@ type Obj struct {
 	Owner          string // UID of the controlling owner
 	ExternalName   string
 	ProviderConfig string
-	Composition    string
-	Revision       string
-	Finalizers     []string
-	Deleting       bool
-	Paused         bool
+	// ProviderConfigKind is the kind the reference names, where it names
+	// one: ProviderConfig or ClusterProviderConfig.
+	ProviderConfigKind string
+	// Config identifies the provider config a managed resource uses, or
+	// the one a provider config object is: its kind, group, namespace and
+	// name, since a name alone is shared by the configs of every provider.
+	// The index sets it, because the group can only be told from the kinds
+	// a cluster has. It starts with "?" when no such kind of config exists.
+	Config      string
+	Composition string
+	Revision    string
+	Finalizers  []string
+	Deleting    bool
+	Paused      bool
 
 	// State and Summary are derived by Project.
 	State   State
@@ -156,7 +165,10 @@ type Slim struct {
 		// Claims point at their composite.
 		ResourceRef *Ref `json:"resourceRef"`
 		// Managed resources.
-		ProviderConfigRef *nameRef `json:"providerConfigRef"`
+		ProviderConfigRef *struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		} `json:"providerConfigRef"`
 		// v2 composites keep Crossplane's fields under spec.crossplane.
 		Crossplane *struct {
 			ResourceRefs           []Ref    `json:"resourceRefs"`
@@ -242,7 +254,7 @@ func Project(s *Slim, kindID, role string, in *Interner) *Obj {
 		o.Revision = in.S(rev.Name)
 	}
 	if p := s.Spec.ProviderConfigRef; p != nil {
-		o.ProviderConfig = in.S(p.Name)
+		o.ProviderConfig, o.ProviderConfigKind = in.S(p.Name), in.S(p.Kind)
 	}
 
 	if n := len(s.Status.Conditions); n > 0 {

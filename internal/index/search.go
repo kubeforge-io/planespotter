@@ -10,7 +10,7 @@ import (
 
 // indexedKeys are the filter keys answered from bitsets. Every object has
 // one value for each.
-var indexedKeys = []string{"state", "role", "category", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "provider"}
+var indexedKeys = []string{"state", "role", "category", "kind", "ns", "group", "ready", "synced", "error", "composition", "providerconfig", "config", "provider"}
 
 // sparse is the result size up to which rows are sorted rather than read
 // from the ordered index.
@@ -26,14 +26,14 @@ const facetCatKind = "CategoryKind"
 
 // facetField maps a facet's name in the API to the field it counts.
 var facetField = map[string]string{"state": "state", "category": "category", "kind": facetCatKind, "namespace": "ns",
-	"provider": "provider", "providerconfig": "providerconfig", "composition": "composition"}
+	"provider": "provider", "providerconfig": "config", "composition": "composition"}
 
 // facetKeys are the filter keys a facet leaves out when it counts: its
 // own, so that its other values stay on offer. Category and kind are one
 // hierarchy, a kind being a narrower choice of the same thing, so each
 // leaves out both: with one kind chosen, every category is still there.
 var facetKeys = map[string][]string{"state": {"state"}, "category": {"category", "kind"}, "kind": {"category", "kind"},
-	"namespace": {"ns"}, "provider": {"provider"}, "providerconfig": {"providerconfig"}, "composition": {"composition"}}
+	"namespace": {"ns"}, "provider": {"provider"}, "providerconfig": {"providerconfig", "config"}, "composition": {"composition"}}
 
 // enter and leave keep the slot table, the bitsets and the error clusters in
 // step with one object. Callers hold mu for writing.
