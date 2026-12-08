@@ -58,7 +58,9 @@ header nav a { display: flex; align-items: center; padding: 0 12px; color: var(-
 header nav a:hover { color: var(--text); text-decoration: none; }
 header nav a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .sync { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sync.lost { color: var(--bad); font-weight: 600; }
 .sync a { color: inherit; }
+.error button { margin-left: 8px; }
 .sync a:hover { color: var(--accent); }
 /* Pages use the width of the window: nothing is held to a column. */
 .page { padding: 16px 20px 40px; }

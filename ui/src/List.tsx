@@ -67,6 +67,8 @@ export function List(_: { status: Status | null }) {
   // have been loaded: replacing those under the reader would lose their place.
   const rev = useRevision();
   const asked = useRef<string | null>(null);
+  // shownFor is the filter the rows on screen answer.
+  const shownFor = useRef<string | null>(was ? q : null);
   useEffect(() => {
     // What was restored is shown as it was left; the next change in the
     // cluster or in the filter fetches again.
@@ -82,11 +84,20 @@ export function List(_: { status: Status | null }) {
     const ctl = new AbortController();
     getObjects(q, undefined, ctl.signal)
       .then((p) => {
+        shownFor.current = q;
         setPage(p);
         setRows(p.rows);
         setError("");
       })
-      .catch((e) => e.name !== "AbortError" && setError(e.message));
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        setError(e.message);
+        // The rows on screen answered another filter; they are not this one's.
+        if (asked.current !== shownFor.current) {
+          setPage(null);
+          setRows([]);
+        }
+      });
     return () => ctl.abort();
   }, [q, rev]);
 
@@ -122,11 +133,15 @@ export function List(_: { status: Status | null }) {
   return (
     <>
       <Filter value={q} onApply={setQ} keys={keys} values={getFilterValues} noun="resources" autoFocus />
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error} {q && <button className="quiet" onClick={() => setQ("")}>Clear the filter</button>}
+        </p>
+      )}
       <div className="body">
-        <Sidebar page={page} all={all} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
+        <Sidebar page={page ?? (error ? all : null)} all={all} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
         <main>
-          <Summary page={page} shown={rows.length} q={q} setState={setState} />
+          <Summary page={page} shown={rows.length} q={q} setState={setState} failed={!!error} />
           <Table cols={[112, "3fr", "1.8fr", "2.6fr", 82, 82, 62, "2.6fr", 58]}>
             <thead>
               <tr>
@@ -189,8 +204,9 @@ export function List(_: { status: Status | null }) {
 
 // Summary says how what the filter matches is doing, before any row is
 // read, and is the one click from everything to what needs attention.
-function Summary({ page, shown, q, setState }: { page: Page | null; shown: number; q: string; setState: (s: string) => void }) {
-  if (!page) return <p className="count">Loading</p>;
+function Summary({ page, shown, q, setState, failed }: { page: Page | null; shown: number; q: string; setState: (s: string) => void; failed: boolean }) {
+  // A filter that cannot be read has no result to wait for.
+  if (!page) return failed ? null : <p className="count">Loading</p>;
   const st = page.facets.state ?? {};
   const healthy = st.healthy ?? 0, bad = (st.unhealthy ?? 0) + (st.unknown ?? 0);
   const on = words(q).filter((w) => /^-?state:/.test(w)).sort().join(" ");

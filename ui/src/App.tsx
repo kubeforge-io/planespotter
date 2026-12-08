@@ -37,12 +37,19 @@ function page(path: string, uid: string, status: Status | null) {
 export function App() {
   const path = usePath();
   const [status, setStatus] = useState<Status | null>(null);
+  // lost is when the server stopped answering, or 0 while it answers. What
+  // is on screen is from before that moment, and the header has to say so.
+  const [lost, setLost] = useState(0);
   useEffect(() => {
     let stop = false;
     const tick = () =>
       getStatus()
-        .then((s) => !stop && setStatus(s))
-        .catch(() => {});
+        .then((s) => {
+          if (stop) return;
+          setStatus(s);
+          setLost(0);
+        })
+        .catch(() => !stop && setLost((t) => t || Date.now()));
     tick();
     const id = setInterval(tick, 3000);
     return () => {
@@ -70,7 +77,7 @@ export function App() {
             <Link key={to} to={to} className={path === to || (uid && to === "/resources") ? "on" : ""}>{label}</Link>
           ))}
         </nav>
-        <StatusBadge status={status} />
+        <StatusBadge status={status} lost={lost} />
       </header>
       {page(path, uid, status)}
     </div>
@@ -78,7 +85,14 @@ export function App() {
 }
 
 // StatusBadge says whether what the pages show is the whole cluster yet.
-function StatusBadge({ status }: { status: Status | null }) {
+function StatusBadge({ status, lost }: { status: Status | null; lost: number }) {
+  if (lost)
+    return (
+      <span className="sync lost" role="status" title="Planespotter's server is not answering. What is shown is from before it stopped, and is not being updated.">
+        <i className="dot unhealthy" />
+        not connected · last answer {new Date(lost).toLocaleTimeString()}
+      </span>
+    );
   if (!status) return <span className="sync"><i className="dot" />connecting</span>;
   const k = status.kinds;
   const done = (k.synced ?? 0) + (k.forbidden ?? 0) + (k.failed ?? 0);
