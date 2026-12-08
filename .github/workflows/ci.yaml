@@ -44,6 +44,37 @@ jobs:
       - run: make build
       - run: make test
 
+  # The UI in a browser, against a fake API server with a fixed Crossplane
+  # installation: what make e2e runs. No cluster and no containers.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            e2e/package-lock.json
+      - run: make build
+      - working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
   chart:
     runs-on: ubuntu-latest
     steps:
@@ -99,7 +130,7 @@ jobs:
   # major version is not merged; it waits for a person. See dependabot.yml.
   automerge:
     runs-on: ubuntu-latest
-    needs: [test, chart, install]
+    needs: [test, e2e, chart, install]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     permissions:
       contents: write

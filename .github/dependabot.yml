@@ -32,6 +32,11 @@ updates:
     directory: "/ui"
     patterns: ["*"]
     multi-ecosystem-group: "weekly"
+  # The browser tests' own packages.
+  - package-ecosystem: "npm"
+    directory: "/e2e"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
   - package-ecosystem: "github-actions"
     directory: "/"
     patterns: ["*"]

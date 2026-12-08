@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build ui test lint chart-test image
+.PHONY: build ui test lint chart-test image e2e
 
 # build makes bin/planespotter with the UI embedded.
 build: ui
@@ -15,13 +15,19 @@ test: lint
 
 lint:
 	hack/lint-readonly.sh
-	@test -z "$$(gofmt -l cmd internal)" || { echo "gofmt needed:"; gofmt -l cmd internal; exit 1; }
+	@test -z "$$(gofmt -l cmd internal e2e)" || { echo "gofmt needed:"; gofmt -l cmd internal e2e; exit 1; }
 
 # chart-test lints the chart and checks the two promises its RBAC makes:
 # a default install grants read verbs only, and Secrets cannot be granted.
 chart-test:
 	helm lint charts/planespotter
 	hack/chart-test.sh
+
+# e2e drives the UI in a browser: the binary just built, against a fake API
+# server with a fixed Crossplane installation. Needs a Chromium for
+# Playwright: `cd e2e && npx playwright install chromium`, once.
+e2e: build
+	cd e2e && npm ci && npx playwright test
 
 image:
 	docker build -t planespotter:$(VERSION) --build-arg VERSION=$(VERSION) .
