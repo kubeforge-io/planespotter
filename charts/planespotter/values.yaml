@@ -29,6 +29,7 @@ rbac:
   # access to every Crossplane kind, including those of providers and XRDs
   # installed later. It grants nothing on Secrets. Set to "" if you run
   # Crossplane without its RBAC manager, and grant access with extraRules.
+  # The chart binds the role named here as it is: it must grant reading only.
   crossplaneViewRole: crossplane-view
   # Read Events, for the Events tab of a resource. Without it the tab says
   # that events cannot be read, and everything else works.

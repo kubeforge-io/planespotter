@@ -51,7 +51,7 @@ spec:
             - --listen=:8080
             - --qps={{ .Values.qps }}
             {{- with .Values.clusterName }}
-            - --cluster-name={{ . }}
+            - {{ printf "--cluster-name=%s" . | quote }}
             {{- end }}
             {{- if $ha }}
             - --leader-elect
