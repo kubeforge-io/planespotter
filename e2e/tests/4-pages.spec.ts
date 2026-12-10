@@ -107,10 +107,7 @@ test.describe("getting around", () => {
     for (const method of ["post", "put", "patch", "delete"] as const) {
       expect((await request[method]("/api/v1/objects", { data: {} })).status(), method).toBe(405);
     }
-    expect((await request.get("/admin")).status()).toBe(404);
-    const metrics = await request.get("/metrics");
-    expect(metrics.headers()["content-type"]).toContain("text/plain");
-    expect(await metrics.text()).toMatch(/^planespotter_resources\{category="managed",.*\} \d+$/m);
+    expect((await request.get("/metrics")).status()).toBe(404);
     const headers = (await request.get("/")).headers();
     expect(headers["content-security-policy"]).toContain("default-src 'self'");
   });

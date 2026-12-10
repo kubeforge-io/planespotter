@@ -33,7 +33,6 @@ type Info struct {
 func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
-	mux.Handle("/metrics", &metrics{ix: ix, info: info})
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, struct {
 			Info
@@ -217,7 +216,7 @@ func suggest(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 }
 
 // pages are the paths the UI itself routes. Anything else that is not a file
-// does not exist, and is answered so: a scanner asking for /admin gets a
+// does not exist, and is answered so: a scraper asking for /metrics gets a
 // 404 it understands, not a page of HTML with a 200.
 func isPage(path string) bool {
 	switch path {

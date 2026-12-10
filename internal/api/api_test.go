@@ -210,7 +210,7 @@ func TestOnlyTheUIsPathsServeTheUI(t *testing.T) {
 	s := server(t)
 	for path, want := range map[string]int{
 		"/": 200, "/resources": 200, "/apis": 200, "/packages": 200, "/errors": 200, "/o/some-uid": 200,
-		"/favicon.ico": 404, "/debug/pprof/": 404, "/admin": 404, "/api/v1/nope": 404,
+		"/metrics": 404, "/favicon.ico": 404, "/debug/pprof/": 404, "/admin": 404, "/api/v1/nope": 404,
 	} {
 		resp, err := http.Get(s.URL + path)
 		if err != nil {
