@@ -42,18 +42,28 @@ type server struct {
 func main() {
 	port := flag.Int("port", 18443, "port to serve on, on 127.0.0.1")
 	kubeconfig := flag.String("kubeconfig-out", "", "write a kubeconfig that points here")
+	which := flag.String("cluster", "e2e", "the cluster to pretend to be: e2e, the small one the tests assert on, or demo, the larger one the README's pictures are taken of")
 	flag.Parse()
 	s := &server{lists: map[string][]obj{}, forbidden: map[string]bool{}, watchers: map[string][]chan obj{}, asked: map[string]int{}, rv: 1000}
-	fixture(s)
+	context := "e2e-cluster"
+	switch *which {
+	case "e2e":
+		fixture(s)
+	case "demo":
+		demo(s)
+		context = "prod-euw1"
+	default:
+		log.Fatalf("no cluster called %q", *which)
+	}
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	if *kubeconfig != "" {
 		cfg := fmt.Sprintf(`apiVersion: v1
 kind: Config
-current-context: e2e-cluster
-clusters: [{name: e2e, cluster: {server: "http://%s"}}]
+current-context: %[2]s
+clusters: [{name: e2e, cluster: {server: "http://%[1]s"}}]
 users: [{name: e2e, user: {}}]
-contexts: [{name: e2e-cluster, context: {cluster: e2e, user: e2e}}]
-`, addr)
+contexts: [{name: %[2]s, context: {cluster: e2e, user: e2e}}]
+`, addr, context)
 		if err := os.WriteFile(*kubeconfig, []byte(cfg), 0o600); err != nil {
 			log.Fatal(err)
 		}

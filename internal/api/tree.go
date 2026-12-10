@@ -135,7 +135,7 @@ func unexplained(o *semantics.Obj) bool {
 			return true
 		}
 	}
-	return o.Summary == ""
+	return o.Summary == "" || semantics.PointsAtParts(o.Summary)
 }
 
 // causes groups what is wrong below, and at, the root of a tree. Failures

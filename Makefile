@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build ui test lint chart-test image e2e
+.PHONY: build ui test lint chart-test image e2e screenshots
 
 # build makes bin/planespotter with the UI embedded.
 build: ui
@@ -28,6 +28,12 @@ chart-test:
 # Playwright: `cd e2e && npx playwright install chromium`, once.
 e2e: build
 	cd e2e && npm ci && npx playwright test
+
+# The pictures in the README, taken of the demo cluster the fake API server
+# can pretend to be. Run after a change to how a page looks.
+screenshots: build
+	go build -o bin/fakeapi ./e2e/fakeapi
+	cd e2e && npm ci && node screenshots.mjs
 
 image:
 	docker build -t planespotter:$(VERSION) --build-arg VERSION=$(VERSION) .

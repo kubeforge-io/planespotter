@@ -172,8 +172,17 @@ func (o *Obj) derive(in *Interner) {
 		}
 	}
 	o.ErrorText, o.ErrorID = "", ""
-	if o.State == Unhealthy && o.Summary != "" {
+	if o.State == Unhealthy && o.Summary != "" && !PointsAtParts(o.Summary) {
 		o.ErrorText = in.S(Normalize(o.Summary, o.Name, o.ExternalName))
 		o.ErrorID = in.S(ErrorID(o.ErrorText))
 	}
+}
+
+// PointsAtParts is true for what a composite says while it waits for what
+// it composes: "Unready resources: bucket, role, and 3 more". That names
+// where to look, not what is wrong, and what is wrong is on those
+// resources. Counted as an error it would be the most common one in any
+// cluster with a failure, and explain nothing.
+func PointsAtParts(summary string) bool {
+	return strings.HasPrefix(summary, "Unready resources:")
 }
