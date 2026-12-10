@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listPath, notReady, type Page } from "./api";
+import { listPath, notReady, WORKLOAD as SCOPE, type Page } from "./api";
 import { Link } from "./router";
 
 // useWidth is how wide an element is, kept up as the window changes.
@@ -40,8 +40,8 @@ export interface Item {
 // not what it is made of.
 const WORKLOAD = ["managed", "composite", "claim", "composed"];
 
-// itemsOf reads the tiles of one grouping out of the counts of the whole
-// index. Nothing is asked of the server that the lists do not already ask.
+// itemsOf reads the tiles of one grouping out of the counts of the
+// workload. Nothing is asked of the server that the lists do not already ask.
 export function itemsOf(by: Group, page: Page): Item[] {
   const facet = by === "provider" ? "provider" : by === "namespace" ? "namespace" : "kind";
   const out: Item[] = [];
@@ -49,7 +49,7 @@ export function itemsOf(by: Group, page: Page): Item[] {
     const unready = page.unready[facet]?.[value] ?? 0;
     if (value === "" || total === 0) continue;
     if (by === "provider") out.push({ name: value.replace(/^provider-/, ""), full: value, total, unready, query: `category:managed provider:${value}` });
-    else if (by === "namespace") out.push({ name: value, full: value, total, unready, query: `ns:${value}` });
+    else if (by === "namespace") out.push({ name: value, full: value, total, unready, query: `${SCOPE} ns:${value}` });
     else {
       // "category/Kind.group"
       const cut = value.indexOf("/");
@@ -65,7 +65,7 @@ export function itemsOf(by: Group, page: Page): Item[] {
 // MAX is how many tiles the map draws, however large the cluster. What does
 // not get one is added up in a last tile.
 const MAX = 24;
-const REST: Record<Group, string> = { provider: "category:managed", kind: "", api: "category:composite", namespace: "" };
+const REST: Record<Group, string> = { provider: "category:managed", kind: SCOPE, api: "category:composite", namespace: SCOPE };
 
 // budget keeps MAX tiles: first whatever has something not ready, so a
 // failure is never folded away while there is room, then the largest.

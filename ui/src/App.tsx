@@ -99,11 +99,11 @@ function StatusBadge({ status, lost }: { status: Status | null; lost: number }) 
   const gaps = (k.forbidden ?? 0) + (k.failed ?? 0);
   const ready = status.state === "ready";
   return (
-    <span className="sync" title={ready ? "Every kind is synced and followed live" : "Still reading the cluster; counts are incomplete"}>
+    <span className="sync" title={ready ? "Every kind is synced and followed live. Objects are everything read: resources, and the packages, definitions, compositions and configs behind them" : "Still reading the cluster; counts are incomplete"}>
       <i className={`dot ${ready ? "healthy" : ""}`} />
       {ready
-        ? `live · ${status.objects.toLocaleString()} resources · ${status.kindTotal} kinds`
-        : `${status.state} · ${done}/${status.kindTotal} kinds · ${status.objects.toLocaleString()} resources`}
+        ? `live · ${status.objects.toLocaleString()} objects · ${status.kindTotal} kinds`
+        : `${status.state} · ${done}/${status.kindTotal} kinds · ${status.objects.toLocaleString()} objects`}
       {gaps > 0 && <Link to="/#not-shown" title="Kinds Planespotter may not read; see the end of the overview"> · {gaps} not shown</Link>}
     </span>
   );
