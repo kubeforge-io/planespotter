@@ -24,7 +24,7 @@ Without a cluster of your own, [hack](hack/README.md) has a load generator that 
 
 ## Pull requests
 
-Fork, branch, and open a pull request against `main`. CI builds, tests, checks the chart and installs it into a kind cluster with Crossplane. For a first-time contributor a maintainer has to start that run.
+Fork, branch, and open a pull request against `main`. CI builds, tests, checks the chart and installs it into a kind cluster with Crossplane. For a first-time contributor a maintainer has to start that run. The image build in CI reuses compiled packages from the last build on `main`, so it is quick unless the dependencies changed.
 
 A change has to hold to four things:
 
