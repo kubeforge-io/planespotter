@@ -3,6 +3,7 @@ package semantics
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -201,5 +202,25 @@ func TestHealthFollowsCrossplane(t *testing.T) {
 		if got := projectAs(t, tc.role, tc.json).State; got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A composite says two things about its parts. "Unready resources" is
+// expected while they reconcile and names where to look. "Unsynced
+// resources" means Crossplane could not apply one of them, which can block
+// for good and may be said nowhere else: that one is an error.
+func TestCompositeWaitingIsNotAnErrorButUnsyncedIs(t *testing.T) {
+	const xr = `{"apiVersion":"acme.example.org/v1","kind":"XDatabase","metadata":{"uid":"u","name":"db"},"status":{"conditions":[%s]}}`
+	waiting := projectAs(t, RoleComposite, fmt.Sprintf(xr,
+		`{"type":"Synced","status":"True","reason":"ReconcileSuccess"},
+		 {"type":"Ready","status":"False","reason":"Creating","message":"Unready resources: bucket, role, and 3 more"}`))
+	if waiting.State != Unhealthy || waiting.ErrorID != "" {
+		t.Errorf("waiting for its parts: state %s, error %q; want unhealthy and no error of its own", waiting.State, waiting.ErrorText)
+	}
+	blocked := projectAs(t, RoleComposite, fmt.Sprintf(xr,
+		`{"type":"Synced","status":"False","reason":"ReconcileError","message":"Unsynced resources: bucket"},
+		 {"type":"Ready","status":"False","reason":"Creating","message":"Unready resources: bucket"}`))
+	if blocked.Summary != "Unsynced resources: bucket" || blocked.ErrorID == "" {
+		t.Errorf("could not apply a part: summary %q, error id %q; want the Synced message, counted as an error", blocked.Summary, blocked.ErrorID)
 	}
 }

@@ -183,6 +183,10 @@ func (o *Obj) derive(in *Interner) {
 // where to look, not what is wrong, and what is wrong is on those
 // resources. Counted as an error it would be the most common one in any
 // cluster with a failure, and explain nothing.
+//
+// "Unsynced resources: ..." is deliberately not one of these. Crossplane
+// writes it when it could not apply a composed resource, which can block
+// for good, and the resource may not exist to say so itself.
 func PointsAtParts(summary string) bool {
 	return strings.HasPrefix(summary, "Unready resources:")
 }
