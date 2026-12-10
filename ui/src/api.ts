@@ -251,6 +251,12 @@ export const listPath = (q: string) => `/resources?q=${enc(q)}`;
 export const NOT_READY = "state:unhealthy state:unknown";
 export const notReady = (q: string) => listPath(`${q} ${NOT_READY}`.trim());
 
+// WORKLOAD selects what Crossplane makes, and leaves out what it is made of:
+// packages and their revisions, definitions, compositions, provider configs.
+// It is what the overview's total counts, so that total is the sum of the
+// figures beside it.
+export const WORKLOAD = "category:claim category:composite category:managed category:composed";
+
 // What a filter can offer while it is typed.
 export interface FilterKey {
   key: string;

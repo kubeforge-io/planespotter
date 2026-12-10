@@ -10,7 +10,13 @@ test.describe("overview", () => {
     // calls a function that is not there, and two references lead nowhere.
     // The kind that may not be read is not a platform problem.
     await expect(page.locator(".hero h2")).toHaveText("4 platform checks fail");
-    await expect(page.locator(".hero .sub")).toHaveText("9 of 54 resources are not ready");
+    // The verdict counts what Crossplane makes, not what it is made of: the
+    // header's 54 objects include 23 of the platform's own.
+    await expect(page.locator(".hero .sub")).toHaveText("7 of 31 resources are not ready");
+    // So the figures for what is made add up to that total.
+    const made = page.locator(".hero .figure").filter({ has: page.locator(".label", { hasText: /^(Composites|Managed resources|Claims|Other composed)$/ }) });
+    const values = await made.locator(".value").allTextContents();
+    expect(values.reduce((n, v) => n + Number(v.replace(/\D/g, "")), 0)).toBe(31);
     await expect(page.locator(".checks > li .what")).toHaveText(["Providers", "Functions", "Configurations", "APIs", "Compositions", "References"]);
     await expect(check(page, "Providers")).toContainText("provider-gcp is not healthy");
     await expect(check(page, "Functions")).toContainText("2 healthy");

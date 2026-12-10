@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getApis, getFacets, getOverview, getPackages, listPath, notReady, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable } from "./api";
+import { getApis, getFacets, getOverview, getPackages, listPath, notReady, WORKLOAD, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable } from "./api";
 import { Copy, Hero, rowGo, Section, SplitBar, Table } from "./parts";
 import { Link } from "./router";
 import { GROUPS, TileMap, useWidth, type Group } from "./TileMap";
@@ -17,7 +17,10 @@ export function Overview() {
   const { data, error } = useLive(getOverview);
   const pk = useLive(getPackages).data;
   const ap = useLive(getApis).data;
-  const all = useLive((s) => getFacets("", s)).data;
+  // The verdict and the map count the workload only. The platform has its
+  // checks and its inventory, and counting its objects here too would make a
+  // total no figure beside it adds up to.
+  const all = useLive((s) => getFacets(WORKLOAD, s)).data;
   const [by, setBy] = useState<Group>(() => {
     const g = new URLSearchParams(location.search).get("by") as Group;
     return GROUPS.includes(g) ? g : "provider";
@@ -45,9 +48,9 @@ export function Overview() {
         sub={unready > 0 ? `${unready.toLocaleString()} of ${whole.toLocaleString()} resources are not ready` : `All ${active.toLocaleString()} active resources are ready`}
         aside={
           <>
-            {(["Composites", "Managed resources", "Claims"] as const).map((l) => {
+            {(["Composites", "Managed resources", "Claims", "Other composed resources"] as const).map((l) => {
               const x = line(l);
-              return x && x.total > 0 ? <Figure key={l} label={l} value={x.total} to={x.unready ? notReady(x.query) : listPath(x.query)} bad={x.unready ? `${x.unready.toLocaleString()} not ready` : ""} good="all ready" /> : null;
+              return x && x.total > 0 ? <Figure key={l} label={l === "Other composed resources" ? "Other composed" : l} value={x.total} to={x.unready ? notReady(x.query) : listPath(x.query)} bad={x.unready ? `${x.unready.toLocaleString()} not ready` : ""} good="all ready" /> : null;
             })}
             {packages.length > 0 && <Figure label="Packages" value={packages.length} to="/packages" bad={unwell ? `${unwell} not healthy` : ""} good="all healthy" />}
             {ap && ap.apis.length > 0 && <Figure label="APIs" value={ap.apis.length} to="/apis" bad="" good={`${ap.apis.reduce((n, a) => n + a.compositions.length, 0)} compositions`} />}
