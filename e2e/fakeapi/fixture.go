@@ -128,7 +128,11 @@ func fixture(s *server) {
 	b.kind(ext, "v1alpha1", "ManagedResourceDefinition", "managedresourcedefinitions", false, "")
 	b.kind("protection.crossplane.io", "v1beta1", "ClusterUsage", "clusterusages", false, "")
 	// What provider-aws brings. Its configs live in its base group.
-	b.kind("aws.m.example.org", "v1beta1", "ClusterProviderConfig", "clusterproviderconfigs", false, "Provider/provider-aws", "crossplane", "provider", "aws")
+	// Upbound's providers mark their configs "providerconfig", not
+	// "provider" as the upjet template does. The usages carry the same
+	// category and are never followed.
+	b.kind("aws.m.example.org", "v1beta1", "ClusterProviderConfig", "clusterproviderconfigs", false, "Provider/provider-aws", "crossplane", "providerconfig", "aws")
+	b.kind("aws.m.example.org", "v1beta1", "ProviderConfigUsage", "providerconfigusages", true, "Provider/provider-aws", "crossplane", "providerconfig", "aws")
 	b.kind("s3.aws.m.example.org", "v1beta1", "Bucket", "buckets", true, "Provider/provider-aws", "crossplane", "managed", "aws")
 	b.kind("iam.aws.m.example.org", "v1beta1", "Role", "roles", true, "Provider/provider-aws", "crossplane", "managed", "aws")
 	// provider-gcp has a Bucket too, and no kind of config at all.

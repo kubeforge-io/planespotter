@@ -10,7 +10,7 @@ Planespotter is one Go binary with the UI embedded. It keeps a small record of e
 
 ## Finding what to watch
 
-One watch on CustomResourceDefinitions says which kinds exist. A kind is followed when Crossplane marks it (the `managed`, `composite`, `claim` or `provider` category) or when it lives under `crossplane.io`. Kinds a composite composes that are not Crossplane's, such as a ConfigMap, are followed only once a composite references them. Two things are skipped on purpose: `ProviderConfigUsage`, which repeats what the managed resource says, and the input schemas functions install as CRDs, which are never objects.
+One watch on CustomResourceDefinitions says which kinds exist. A kind is followed when Crossplane marks it (the `managed`, `composite` or `claim` category; `provider` or `providerconfig` for a provider's configs, since providers do not agree on which) or when it lives under `crossplane.io`. Kinds a composite composes that are not Crossplane's, such as a ConfigMap, are followed only once a composite references them. Two things are skipped on purpose: `ProviderConfigUsage`, which repeats what the managed resource says, and the input schemas functions install as CRDs, which are never objects.
 
 Kinds come and go while it runs: installing a provider starts its watches, removing one stops them.
 

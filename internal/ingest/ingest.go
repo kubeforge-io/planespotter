@@ -146,9 +146,21 @@ func (c *crd) role() string {
 			return semantics.RoleClaim
 		}
 	}
+	// Providers do not agree on the category of their configs: Upbound's
+	// AWS, Azure and GCP providers say "providerconfig", provider-kubernetes,
+	// provider-helm and those built from the upjet template say "provider".
 	for _, cat := range c.Spec.Names.Categories {
-		if cat == "provider" {
+		if cat == "provider" || cat == "providerconfig" {
 			return semantics.RoleProvider
+		}
+	}
+	// And one that sets no category at all is still a config when a
+	// provider installed it under that name.
+	if k := c.Spec.Names.Kind; k == "ProviderConfig" || k == "ClusterProviderConfig" {
+		for _, o := range c.Metadata.OwnerReferences {
+			if o.Kind == "Provider" || o.Kind == "ProviderRevision" {
+				return semantics.RoleProvider
+			}
 		}
 	}
 	if c.Spec.Group == "crossplane.io" || strings.HasSuffix(c.Spec.Group, ".crossplane.io") {

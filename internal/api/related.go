@@ -57,6 +57,51 @@ type relator struct {
 	lnks []link
 }
 
+// catalog is what can be said about something that was looked for and not
+// found: that it does not exist only where its kind has been read in full.
+// A kind that is still being listed, or that the API server refuses, holds
+// nothing here whatever the cluster holds.
+type catalog struct {
+	// discovered is false until every kind the cluster has is known.
+	discovered bool
+	// read is the kinds listed in full, as Kind.group, and core the same
+	// for Crossplane's own kinds by name alone.
+	read, core map[string]bool
+}
+
+func catalogOf(ix *index.Index) catalog {
+	c := catalog{discovered: ix.Status().State != "discovering", read: map[string]bool{}, core: map[string]bool{}}
+	for _, k := range ix.Kinds() {
+		if k.State != index.KindSynced {
+			continue
+		}
+		c.read[k.Kind+"."+k.Group] = true
+		if k.Role == semantics.RoleCore {
+			c.core[k.Kind] = true
+		}
+	}
+	return c
+}
+
+// config says whether a provider config that was not found is known not to
+// exist. id is as Index.configOf names it.
+func (c catalog) config(id string) bool {
+	if strings.HasPrefix(id, "?") {
+		// No such kind of config: only once every kind is known.
+		return c.discovered
+	}
+	return c.read[id[:strings.Index(id, "/")]]
+}
+
+// absent is the note for something not found: "(not found)" where that is
+// known, and otherwise that it could not be looked for.
+func absent(known bool) string {
+	if known {
+		return "(not found)"
+	}
+	return "(its kind is not read, so it may exist)"
+}
+
 func (r *relator) object(label string, o *semantics.Obj, note string) {
 	x := toRow(o)
 	r.rels = append(r.rels, relation{Label: label, Object: &x, Note: note})
@@ -94,7 +139,11 @@ func (r *relator) ref(label, name, note string, kinds ...string) {
 		r.object(label, o, note)
 		return
 	}
-	r.text(label, name, strings.TrimSpace(note+" (not found)"))
+	cat, known := catalogOf(r.ix), false
+	for _, k := range kinds {
+		known = known || cat.core[k]
+	}
+	r.text(label, name, strings.TrimSpace(note+" "+absent(known)))
 }
 
 func (r *relator) link(label string, q query.Query) {
@@ -176,7 +225,7 @@ func (r *relator) providerConfig() {
 			return
 		}
 	}
-	r.text("Provider config", o.ProviderConfig, "(not found)")
+	r.text("Provider config", o.ProviderConfig, absent(catalogOf(r.ix).config(o.Config)))
 }
 
 func (r *relator) coreRelations() {
