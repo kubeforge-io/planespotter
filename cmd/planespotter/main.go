@@ -153,6 +153,11 @@ func serve(args []string) error {
 		// because after a failover there is nobody better to ask.
 		ready = el.Ready
 		mux.Handle("/", el.Handler(app))
+		// Every replica answers a scrape for itself. Forwarded, each would
+		// report the leader's counts, and a sum over the pods would count
+		// every resource once per replica; a follower has read nothing and
+		// reports no resources.
+		mux.Handle("/metrics", app)
 	} else {
 		close(released)
 		go ingester.Run(ctx)

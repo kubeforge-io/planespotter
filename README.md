@@ -13,6 +13,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 - [A look](#a-look)
 - [Install](#install)
 - [Configure](#configure)
+- [Metrics and alerts](#metrics-and-alerts)
 - [What it may do in your cluster](#what-it-may-do-in-your-cluster)
 - [Run it on your machine](#run-it-on-your-machine)
 - [Develop](#develop)
@@ -141,6 +142,36 @@ values:
 
 The first sync takes about 20 seconds per 50,000 resources; the pod is not ready until it is done. Kinds it may not read are reported at `/api/v1/kinds` as `forbidden`, and everything else keeps working.
 
+## Metrics and alerts
+
+`/metrics` answers in the Prometheus text format, on the same port as the UI. It holds counts, never a series per resource, so what Prometheus stores grows with the kinds and namespaces of a cluster and not with its resources.
+
+| Metric | Labels | What it counts |
+| --- | --- | --- |
+| `planespotter_resources` | `category`, `group`, `kind`, `provider`, `state`, `synced`, `ready` | Resources by kind |
+| `planespotter_namespace_resources` | `namespace`, `category`, `state`, `synced`, `ready` | The same resources by namespace |
+| `planespotter_kinds` | `state` | Kinds followed, by how reading them goes. `forbidden` is one RBAC refuses |
+| `planespotter_objects` | | Everything read |
+| `planespotter_index_ready` | | `1` once the first sync is done. Until then the counts are partial |
+| `planespotter_build_info` | `version`, `cluster` | Always `1` |
+
+The label values are the ones the filter takes: `state` is `healthy`, `unhealthy`, `unknown` (not ready yet), `deleting` or `inactive`; `synced` and `ready` are `true`, `false` or `unknown`; `category` is `claim`, `composite`, `managed` and the others of the resource list. A label with no value is left out. A count that reaches zero has no series, so write alerts as a `sum`, which is then empty and resolves:
+
+```yaml
+- alert: CrossplaneResourcesNotSynced
+  # Crossplane could not apply what was asked for. This does not heal by waiting.
+  expr: sum by (provider, group, kind) (planespotter_resources{synced="false"}) > 0 and on() planespotter_index_ready == 1
+  for: 15m
+- alert: CrossplanePackageUnhealthy
+  expr: sum by (kind) (planespotter_resources{category="package", state="unhealthy"}) > 0
+  for: 10m
+- alert: PlanespotterCannotReadKinds
+  expr: sum(planespotter_kinds{state=~"forbidden|failed"}) > 0
+  for: 30m
+```
+
+To have it scraped, annotate the pods through `podAnnotations` (`prometheus.io/scrape: "true"`, `prometheus.io/port: "8080"`) or point a PodMonitor at the port named `http`. Scrape the pods, not the Service: with several replicas each answers for itself, and only the one watching the cluster reports resources, so a `sum` over the pods is right. With `networkPolicy.enabled`, let Prometheus in through `networkPolicy.ingressFrom`. Like the rest, `/metrics` is not authenticated, and it names kinds and namespaces, never resources.
+
 ## What it may do in your cluster
 
 | Promise | How it is kept |
@@ -211,7 +242,7 @@ Publishing is safe to repeat. If a job of the release fails for a reason that is
 
 ## What it does not do
 
-It has no authentication, keeps no history of what changed, exports no metrics, cannot be installed for a single namespace, and its images are not signed.
+It has no authentication, keeps no history of what changed, cannot be installed for a single namespace, and its images are not signed.
 
 ## Licence
 
