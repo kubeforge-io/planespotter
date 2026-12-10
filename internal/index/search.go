@@ -583,15 +583,3 @@ func (ix *Index) Changes(now time.Time, hours int) (healthy, unhealthy []int) {
 	}
 	return healthy, unhealthy
 }
-
-// Each calls f for every object, in no particular order. f must not keep
-// the object or call back into the index.
-func (ix *Index) Each(f func(*semantics.Obj)) {
-	ix.mu.RLock()
-	defer ix.mu.RUnlock()
-	for _, o := range ix.slots {
-		if o != nil {
-			f(o)
-		}
-	}
-}

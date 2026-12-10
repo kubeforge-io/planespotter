@@ -39,8 +39,6 @@ Health, categories and the relations between objects are derived in one place on
 
 The watches keep the index current. Every change raises a revision number, and each browser tab holds one event stream that reports it, at most every two seconds. The stream carries no data: a page asks again for what it shows. That bounds what one open tab can cost, whatever the churn.
 
-`/metrics` is answered from the same index: one pass over the records, kept until the revision number moves, so scraping a quiet cluster costs nothing. It reports counts by kind and by namespace as two families, because as labels of one they would multiply.
-
 What would be expensive to keep is fetched when asked for: an object's YAML, its events and a pipeline's inputs are read from the API server for that one object.
 
 ## Replicas
