@@ -82,17 +82,16 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: .cache/image
-          key: image-go-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-
+          key: image-gobuild-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-
           restore-keys: |
-            image-go-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-
-            image-go-
+            image-gobuild-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-
+            image-gobuild-
       - uses: reproducible-containers/buildkit-cache-dance@v3
         with:
           builder: ${{ steps.buildx.outputs.name }}
           cache-map: |
             {
-              ".cache/image/go-build": "/root/.cache/go-build",
-              ".cache/image/go-mod": "/go/pkg/mod"
+              ".cache/image/go-build": "/root/.cache/go-build"
             }
           skip-extraction: true
       - uses: docker/login-action@v4
