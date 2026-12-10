@@ -303,6 +303,17 @@ func TestTreeSaysWhy(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("causes = %q\n        want %q", got, want)
 	}
+	// Could Crossplane not apply a part, the composite says so itself, and
+	// that is a cause: the part may not exist to say it.
+	put("x/xapps", &semantics.Obj{UID: "blocked", APIVersion: "x/v1", Kind: "XApp", Name: "blocked", Role: semantics.RoleComposite,
+		Conditions: []semantics.Cond{{Type: "Synced", Status: 0, Reason: "ReconcileError", Message: "Unsynced resources: bucket"}, waits}})
+	var blocked struct{ Causes []struct{ Kind, Message string } }
+	resp, _ = http.Get(s.URL + "/api/v1/objects/blocked/tree")
+	json.NewDecoder(resp.Body).Decode(&blocked)
+	resp.Body.Close()
+	if len(blocked.Causes) != 1 || blocked.Causes[0].Kind != "error" || blocked.Causes[0].Message != "Unsynced resources: bucket" {
+		t.Errorf("a composite that could not apply a part: causes = %+v, want its own message as the one error", blocked.Causes)
+	}
 	if root, _ := ix.Get("root"); root.ErrorID != "" {
 		t.Errorf("a composite that waits for its parts is counted as reporting an error: %q", root.ErrorText)
 	}
