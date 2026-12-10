@@ -415,9 +415,17 @@ func TestCompositionRevisions(t *testing.T) {
 	for _, k := range []index.Kind{
 		{ID: "compositions", Group: "apiextensions.crossplane.io", Kind: "Composition", Role: semantics.RoleCore},
 		{ID: "revisions", Group: "apiextensions.crossplane.io", Kind: "CompositionRevision", Role: semantics.RoleCore},
+		{ID: "functions", Group: "pkg.crossplane.io", Kind: "Function", Role: semantics.RoleCore},
 		{ID: "xdbs", Group: "acme.example.org", Kind: "XDatabase", Role: semantics.RoleComposite},
 	} {
 		ix.SetKind(k)
+		ix.BeginSync(k.ID)
+	}
+	// Everything but revisions has been read in full; see the end.
+	read := func(ids ...string) {
+		for _, id := range ids {
+			ix.EndSync(id)
+		}
 	}
 	const av = "apiextensions.crossplane.io/v1"
 	ix.Put("compositions", &semantics.Obj{UID: "comp", APIVersion: av, Kind: "Composition", Name: "db", Role: semantics.RoleCore, State: semantics.Healthy, Core: &semantics.Core{}})
@@ -434,8 +442,21 @@ func TestCompositionRevisions(t *testing.T) {
 	xr("behind", "db-aaa", "", semantics.Healthy)
 	xr("pinned", "db-aaa", "Manual", semantics.Healthy)
 	xr("lost", "db-000", "", semantics.Healthy)
+	ix.SetDiscovered()
 	s := httptest.NewServer(New(ix, nil, fstest.MapFS{}, Info{}))
 	defer s.Close()
+
+	// While a kind is still being listed, what is not found in it may
+	// well exist: nothing is called missing yet.
+	read("compositions", "functions", "xdbs")
+	var early struct{ Missing []struct{ What string } }
+	get(t, s.URL+"/api/v1/overview", &early)
+	for _, m := range early.Missing {
+		if m.What == "Composition revision" {
+			t.Errorf("a revision is called missing before revisions were read: %+v", early.Missing)
+		}
+	}
+	read("revisions")
 
 	has := func(uid string, lines ...string) {
 		t.Helper()

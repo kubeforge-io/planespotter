@@ -210,7 +210,13 @@ func TestRoleOfACRD(t *testing.T) {
 	}{
 		{"managed resource", mk("s3.aws.upbound.io", "Bucket", []string{"Provider"}, "crossplane", "managed", "aws"), semantics.RoleManaged},
 		{"provider config", mk("aws.upbound.io", "ProviderConfig", nil, "crossplane", "provider", "aws"), semantics.RoleProvider},
+		// Upbound's AWS, Azure and GCP providers name the category differently.
+		{"provider config, other category", mk("azure.m.upbound.io", "ClusterProviderConfig", []string{"Provider"}, "crossplane", "providerconfig", "azure"), semantics.RoleProvider},
+		{"provider config, no category", mk("acme.example.org", "ProviderConfig", []string{"Provider"}), semantics.RoleProvider},
+		{"a config in a crossplane.io group", mk("kubernetes.crossplane.io", "ProviderConfig", []string{"Provider"}, "crossplane", "provider", "kubernetes"), semantics.RoleProvider},
+		{"a ProviderConfig nobody's provider installed", mk("acme.example.org", "ProviderConfig", nil), ""},
 		{"provider config usage", mk("aws.upbound.io", "ProviderConfigUsage", nil, "crossplane", "provider", "aws"), ""},
+		{"provider config usage, other category", mk("azure.m.upbound.io", "ProviderConfigUsage", []string{"Provider"}, "crossplane", "providerconfig", "azure"), ""},
 		{"Crossplane's own", mk("pkg.crossplane.io", "Provider", nil), semantics.RoleCore},
 		// The schema of a function's input: never an object, never readable.
 		{"function input by group", mk("gotemplating.fn.crossplane.io", "GoTemplate", nil), ""},

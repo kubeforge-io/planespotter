@@ -219,6 +219,10 @@ type missing struct {
 func missingReferences(ix *index.Index) []missing {
 	out := []missing{}
 	rel := &relator{ix: ix}
+	// Missing is only said of a kind that has been read in full: one that
+	// is still being listed, or that may not be read, holds nothing here
+	// whatever the cluster holds.
+	cat := catalogOf(ix)
 	exists := map[string]bool{}
 	for _, k := range []string{"Composition", "CompositionRevision", "Function"} {
 		for _, o := range rel.core(k) {
@@ -235,6 +239,8 @@ func missingReferences(ix *index.Index) []missing {
 		m := missing{What: "Provider config", Name: name, Count: n, Unready: res.Unready["providerconfig"][id], By: "managed resources",
 			Query: terms("role", semantics.RoleManaged, "config", id).String()}
 		switch {
+		case !cat.config(id):
+			continue
 		case strings.HasPrefix(id, "?"):
 			m.Detail = "the cluster has no " + strings.TrimPrefix(id[:strings.Index(id, "/")], "?") + " for these resources' provider"
 		case len(ix.Select(terms("role", semantics.RoleProvider, "config", id), 1)) == 0:
@@ -252,6 +258,9 @@ func missingReferences(ix *index.Index) []missing {
 	for _, ref := range []struct{ key, kind, what string }{
 		{"composition", "Composition", "Composition"}, {"revision", "CompositionRevision", "Composition revision"},
 	} {
+		if !cat.core[ref.kind] {
+			continue
+		}
 		res := ix.Query(query.Query{}, nil, 0)
 		for name, n := range res.Facets[ref.key] {
 			if !exists[ref.kind+"/"+name] {
@@ -265,6 +274,9 @@ func missingReferences(ix *index.Index) []missing {
 	// with a step whose function is not installed.
 	calls := map[string]*missing{}
 	for _, comp := range rel.core("Composition") {
+		if !cat.core["Function"] {
+			break
+		}
 		seen := map[string]bool{}
 		for _, st := range comp.Core.Functions {
 			if st.Function == "" || exists["Function/"+st.Function] || seen[st.Function] {
