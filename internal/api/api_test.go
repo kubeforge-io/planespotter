@@ -307,7 +307,9 @@ func TestTreeSaysWhy(t *testing.T) {
 	// that is a cause: the part may not exist to say it.
 	put("x/xapps", &semantics.Obj{UID: "blocked", APIVersion: "x/v1", Kind: "XApp", Name: "blocked", Role: semantics.RoleComposite,
 		Conditions: []semantics.Cond{{Type: "Synced", Status: 0, Reason: "ReconcileError", Message: "Unsynced resources: bucket"}, waits}})
-	var blocked struct{ Causes []struct{ Kind, Message string } }
+	var blocked struct {
+		Causes []struct{ Kind, Message string }
+	}
 	resp, _ = http.Get(s.URL + "/api/v1/objects/blocked/tree")
 	json.NewDecoder(resp.Body).Decode(&blocked)
 	resp.Body.Close()
