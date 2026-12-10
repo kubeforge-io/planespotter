@@ -264,7 +264,10 @@ func TestTreeSaysWhy(t *testing.T) {
 	bucket := func(name string, conds ...semantics.Cond) {
 		put("g/buckets", &semantics.Obj{UID: name, APIVersion: "g/v1", Kind: "Bucket", Name: name, Role: semantics.RoleManaged, Conditions: conds})
 	}
-	put("x/xapps", &semantics.Obj{UID: "root", APIVersion: "x/v1", Kind: "XApp", Name: "root", Role: semantics.RoleComposite, Conditions: []semantics.Cond{notReady},
+	// What Crossplane writes on a composite that waits for its parts. It
+	// says where to look, and is not itself a cause.
+	waits := semantics.Cond{Type: "Ready", Status: 0, Reason: "Creating", Message: "Unready resources: waiting, inner, and 2 more"}
+	put("x/xapps", &semantics.Obj{UID: "root", APIVersion: "x/v1", Kind: "XApp", Name: "root", Role: semantics.RoleComposite, Conditions: []semantics.Cond{waits},
 		Refs: []semantics.Ref{ref("ok"), ref("waiting"), xref("inner"), ref("gone"), ref("new")}})
 	put("x/xapps", &semantics.Obj{UID: "inner", APIVersion: "x/v1", Kind: "XApp", Name: "inner", Role: semantics.RoleComposite, Conditions: []semantics.Cond{notReady},
 		Refs: []semantics.Ref{ref("denied-1"), ref("denied-2"), ref("quota")}})
@@ -299,6 +302,9 @@ func TestTreeSaysWhy(t *testing.T) {
 	want := []string{"error x2 first=denied-1", "error x1 first=quota", "missing x1 first=gone", "silent x1 first=waiting", "pending x1 first=new"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("causes = %q\n        want %q", got, want)
+	}
+	if root, _ := ix.Get("root"); root.ErrorID != "" {
+		t.Errorf("a composite that waits for its parts is counted as reporting an error: %q", root.ErrorText)
 	}
 	if c := tree.Causes[0]; c.Error == "" || strings.Contains(c.Message, "IJ95552FJSH8ET8D") {
 		t.Errorf("the first cause should be named, and say it without identifiers: %+v", c)

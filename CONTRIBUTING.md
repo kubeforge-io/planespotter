@@ -15,6 +15,7 @@ make build        # UI and binary, into bin/planespotter
 make test         # read-only lint, gofmt, go vet, go test -race
 make chart-test   # helm lint and the chart's RBAC checks
 make e2e          # the UI in a browser, against a fake API server
+make screenshots  # the README's pictures, taken again; run it when a page they show changes
 bin/planespotter local   # run against your current kubeconfig context, on 127.0.0.1:8080
 ```
 

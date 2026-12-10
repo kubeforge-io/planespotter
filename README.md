@@ -37,17 +37,17 @@ It follows the cluster live and works with Crossplane v1 and v2. It is built for
 
 **Filter by typing.** The box offers the keys that match a word, then the values a key has in what is listed, with how many of each.
 
-![The resource list with the filter suggesting namespaces and their counts](docs/images/filter.png)
+![Managed resources ordered worst first, with the filter suggesting namespaces and their counts](docs/images/filter.png)
 
 **See what a composite is made of, and which part is not ready.** The graph pans and zooms, and steps through the failing resources one at a time.
 
-![A composite resource's graph with a failing bucket selected and its error beside it](docs/images/composite.png)
+![A composite that is not ready: the one cause above, and its graph below with the failing bucket selected and its error beside it](docs/images/composite.png)
 
 **Read a composition as the pipeline it is.** Each step, the function it calls, and whether that function is installed and healthy.
 
 ![A composition's pipeline, step by step](docs/images/pipeline.png)
 
-The screenshots are of a test cluster filled by the load generator in [hack](hack/README.md).
+The screenshots are of a made-up cluster of about a thousand resources that the test suite's fake API server can pretend to be. `make screenshots` takes them again.
 
 ## Install
 
@@ -172,6 +172,7 @@ make build        # UI and binary, into bin/planespotter
 make test         # read-only lint, gofmt, go vet, go test -race
 make chart-test   # helm lint and the chart's RBAC promises (needs helm)
 make e2e          # the UI in a browser, against a fake API server (needs a Chromium for Playwright)
+make screenshots  # the pictures in this README, taken again (needs the same)
 make image        # the container image (needs Docker)
 ```
 
