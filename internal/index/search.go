@@ -105,41 +105,89 @@ func (ix *Index) eachValue(o *semantics.Obj, f func(field, value string)) {
 // Cursor is a position in list order: the key of the last row of a page.
 type Cursor struct {
 	Namespace, Name, Kind, UID string
-	// At is the row's time in the order asked for, when that is not the
-	// order of names.
-	At int64
+	// N, S and None are the row's value in the column the list is ordered
+	// by, when that is not the order of names.
+	N    int64  `json:",omitempty"`
+	S    string `json:",omitempty"`
+	None bool   `json:",omitempty"`
 }
 
-// Order is the order rows come in. The zero value is by namespace and name.
+// Order is the order rows come in. The zero value is by namespace and
+// name, which is the order the index keeps.
 type Order struct {
-	// By is "since", when a row got into its state, or "age", when it was
-	// created.
+	// By is one of Columns.
 	By string
-	// Oldest puts the longest ago first; the default is the most recent.
-	Oldest bool
+	// Desc turns the column's order round.
+	Desc bool
 }
 
-func (or Order) at(o *semantics.Obj) int64 {
-	if or.By == "age" {
-		return o.Created
-	}
-	return o.Since
+// Columns are what a list can be ordered by: the columns it shows.
+var Columns = []string{"state", "name", "namespace", "kind", "synced", "ready", "since", "message", "age"}
+
+// sortKey is a row's value in one column, made comparable: a number, or
+// text, or nothing at all.
+type sortKey struct {
+	n    int64
+	s    string
+	none bool
 }
 
-// before orders two rows by time. A row with no time comes after every
-// row that has one, in either direction, and rows of the same time are in
-// name order, so the order is total and pages are stable.
-func (or Order) before(a, b *semantics.Obj) bool {
-	ta, tb := or.at(a), or.at(b)
+// stateRank puts the states worst first, as the sidebar lists them.
+var stateRank = map[semantics.State]int64{semantics.Unhealthy: 0, semantics.Unknown: 1, semantics.Deleting: 2, semantics.Inactive: 3, semantics.Healthy: 4}
+
+// cond ranks a condition False, Unknown, True: what needs looking at first.
+func cond(c *semantics.Cond) sortKey {
 	switch {
-	case ta == tb:
-		return less(a, b)
-	case ta == 0 || tb == 0:
-		return tb == 0
-	case or.Oldest:
-		return ta < tb
+	case c == nil:
+		return sortKey{none: true}
+	case c.Status == 0:
+		return sortKey{n: 0}
+	case c.Status > 0:
+		return sortKey{n: 2}
 	}
-	return ta > tb
+	return sortKey{n: 1}
+}
+
+// key is the row's value in the column. Ascending is how the column reads
+// from small to large as it is shown: names from a to z, the worst state
+// first, and for a time the shortest, which is the most recent.
+func (or Order) key(o *semantics.Obj) sortKey {
+	ago := func(t int64) sortKey { return sortKey{n: -t, none: t == 0} }
+	switch or.By {
+	case "state":
+		return sortKey{n: stateRank[o.State]}
+	case "name":
+		return sortKey{s: o.Name}
+	case "namespace":
+		return sortKey{s: o.Namespace}
+	case "kind":
+		return sortKey{s: o.Kind + "." + apiGroup(o.APIVersion)}
+	case "synced":
+		return cond(o.Cond("Synced"))
+	case "ready":
+		return cond(o.Cond("Ready"))
+	case "message":
+		return sortKey{s: o.Summary, none: o.Summary == ""}
+	case "age":
+		return ago(o.Created)
+	}
+	return ago(o.Since)
+}
+
+// before orders two rows by their keys. A row with nothing in the column
+// comes after every row that has something, in either direction, and rows
+// that are the same there are in name order, so the order is total and
+// pages are stable.
+func (or Order) before(ka sortKey, a *semantics.Obj, kb sortKey, b *semantics.Obj) bool {
+	switch {
+	case ka.none != kb.none:
+		return kb.none
+	case ka.none, ka.n == kb.n && ka.s == kb.s:
+		return less(a, b)
+	case ka.n != kb.n:
+		return (ka.n < kb.n) != or.Desc
+	}
+	return (ka.s < kb.s) != or.Desc
 }
 
 // Result is one page of a list, with counts over the whole result set.
@@ -168,8 +216,8 @@ func (ix *Index) Query(q query.Query, after *Cursor, limit int) Result {
 	return ix.QueryOrdered(q, Order{}, after, limit)
 }
 
-// QueryOrdered is Query with the rows in another order than by name. There
-// is no index for those orders: the matching rows are sorted for each page,
+// QueryOrdered is Query with the rows ordered by one of Columns. There is
+// no index for those orders: the matching rows are sorted for each page,
 // which costs in proportion to how many match, not to the page.
 func (ix *Index) QueryOrdered(q query.Query, order Order, after *Cursor, limit int) Result {
 	ix.mu.RLock()
@@ -211,20 +259,28 @@ func (ix *Index) QueryOrdered(q query.Query, order Order, after *Cursor, limit i
 	if res.Total == 0 || limit <= 0 {
 		return res
 	}
-	if order.By != "" {
-		rows := make([]*semantics.Obj, 0, res.Total)
-		set.each(func(s uint32) { rows = append(rows, ix.slots[s]) })
-		sort.Slice(rows, func(i, j int) bool { return order.before(rows[i], rows[j]) })
+	if order.By != "" && !(order.By == "namespace" && !order.Desc) {
+		type keyed struct {
+			o *semantics.Obj
+			k sortKey
+		}
+		rows := make([]keyed, 0, res.Total)
+		set.each(func(s uint32) { rows = append(rows, keyed{ix.slots[s], order.key(ix.slots[s])}) })
+		sort.Slice(rows, func(i, j int) bool { return order.before(rows[i].k, rows[i].o, rows[j].k, rows[j].o) })
 		if after != nil {
-			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID, Since: after.At, Created: after.At}
-			rows = rows[sort.Search(len(rows), func(i int) bool { return order.before(pivot, rows[i]) }):]
+			pivot := &semantics.Obj{Namespace: after.Namespace, Name: after.Name, Kind: after.Kind, UID: after.UID}
+			pk := sortKey{after.N, after.S, after.None}
+			rows = rows[sort.Search(len(rows), func(i int) bool { return order.before(pk, pivot, rows[i].k, rows[i].o) }):]
 		}
 		if len(rows) > limit {
 			rows = rows[:limit]
 			last := rows[limit-1]
-			res.Next = &Cursor{last.Namespace, last.Name, last.Kind, last.UID, order.at(last)}
+			res.Next = &Cursor{last.o.Namespace, last.o.Name, last.o.Kind, last.o.UID, last.k.n, last.k.s, last.k.none}
 		}
-		res.Rows = rows
+		res.Rows = make([]*semantics.Obj, len(rows))
+		for i, r := range rows {
+			res.Rows[i] = r.o
+		}
 		return res
 	}
 	// A small result is sorted directly. Walking the ordered index for it

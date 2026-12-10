@@ -4,7 +4,7 @@ test.describe("resources", () => {
   test("lists everything, name first after state", async ({ page }) => {
     await page.goto("/resources");
     await expect(total(page)).toHaveText("54");
-    await expect(page.locator("main .t thead th")).toHaveText(["State", "Name", "Namespace", "Kind", "Synced", "Ready", "Since", "Message", "Age"]);
+    await expect(page.locator("main .t thead th .label")).toHaveText(["State", "Name", "Namespace", "Kind", "Synced", "Ready", "Since", "Message", "Age"]);
     await expect(rows(page)).toHaveCount(54);
     await expectNoOverflow(page);
   });
@@ -170,27 +170,65 @@ test.describe("resources", () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
   });
 
-  test("orders by how long ago something changed, and back", async ({ page }) => {
+  test("every heading orders the list, and the one in use carries the arrow", async ({ page }) => {
     await page.goto("/resources?q=category:managed");
-    const since = page.locator("main .t thead th").filter({ hasText: "Since" });
-    const first = rows(page).first().locator("td.name");
-    await expect(since).toHaveAttribute("aria-sort", "none");
-    await expect(first).toHaveText("billing-access"); // by namespace and name
-    await since.getByRole("button").click();
+    const head = (name: string) => page.getByRole("columnheader", { name, exact: true });
+    const first = rows(page).first();
+    const names = () => rows(page).locator("td.name").allInnerTexts();
+    // Each column is a button, and the list is always in some order: by
+    // namespace and name until asked otherwise.
+    await expect(page.locator("main .t thead th button.sort")).toHaveCount(9);
+    await expect(head("Namespace")).toHaveAttribute("aria-sort", "ascending");
+    await expect(head("Namespace").locator(".arrow")).toBeVisible();
+    await expect(head("Since").locator(".arrow")).toBeHidden();
+    await expect(first.locator("td.name")).toHaveText("billing-access");
+
+    await head("Since").getByRole("button").click();
     await expect(page).toHaveURL(/sort=since/);
-    await expect(since).toHaveAttribute("aria-sort", "ascending");
-    await expect(first).toHaveText("staging-data"); // synced minutes ago
-    await since.getByRole("button").click();
+    await expect(head("Since")).toHaveAttribute("aria-sort", "ascending");
+    await expect(head("Namespace")).toHaveAttribute("aria-sort", "none");
+    await expect(first.locator("td.name")).toHaveText("staging-data"); // synced minutes ago
+    // The same heading again turns the order round.
+    await head("Since").getByRole("button").click();
     await expect(page).toHaveURL(/sort=-since/);
-    await expect(first).toHaveText("staging-frozen"); // ready, and paused, for days
-    await since.getByRole("button").click();
+    await expect(head("Since")).toHaveAttribute("aria-sort", "descending");
+    await expect(first.locator("td.name")).toHaveText("staging-frozen"); // ready, and paused, for days
+
+    // A state is ordered worst first.
+    await head("State").getByRole("button").click();
+    await expect(page).toHaveURL(/sort=state/);
+    await expect(first.locator("td").first()).toContainText("unhealthy");
+    await head("State").getByRole("button").click();
+    await expect(first.locator("td").first()).toContainText("healthy");
+    await expect(first.locator("td").first()).not.toContainText("unhealthy");
+
+    await head("Name").getByRole("button").click();
+    await expect(page).toHaveURL(/sort=name/);
+    await expect.poll(async () => (await names()).join()).toBe([...(await names())].sort().join());
+    await head("Name").getByRole("button").click();
+    await expect.poll(async () => (await names()).join()).toBe([...(await names())].sort().reverse().join());
+
+    await head("Kind").getByRole("button").click();
+    await expect(first.locator("td.kind")).toContainText("Bucket");
+    await head("Kind").getByRole("button").click();
+    await expect(first.locator("td.kind")).toContainText("Role");
+
+    // Back to where it started, which needs nothing in the address.
+    await head("Namespace").getByRole("button").click();
     await expect(page).not.toHaveURL(/sort=/);
-    await expect(first).toHaveText("billing-access");
+    await expect(first.locator("td.name")).toHaveText("billing-access");
     // The filter is kept through all of it, and the order is in the address.
     expect(q(page)).toBe("category:managed");
     await page.goto("/resources?sort=-age&q=category:composite");
-    await expect(page.getByRole("columnheader", { name: "Age", exact: true })).toHaveAttribute("aria-sort", "descending");
-    await expect(first).toHaveText("reports"); // the oldest composite
+    await expect(head("Age")).toHaveAttribute("aria-sort", "descending");
+    await expect(first.locator("td.name")).toHaveText("reports"); // the oldest composite
+    await expectNoOverflow(page);
+  });
+
+  test("an order the list does not have is refused, not guessed", async ({ request }) => {
+    const res = await request.get("/api/v1/objects?sort=colour");
+    expect(res.status()).toBe(400);
+    expect((await res.json()).error).toContain("sort is one of state, name, namespace");
   });
 
   test("filters by how long ago something changed", async ({ page }) => {

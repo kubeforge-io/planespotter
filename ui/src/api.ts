@@ -48,8 +48,9 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const getStatus = (signal?: AbortSignal) => get<Status>("/api/v1/status", signal);
 
-// sort is "" for name order, or since, -since, age, -age: the most recent
-// first, or with a minus the longest ago.
+// sort is "" for the order of namespaces and names, or one of the list's
+// columns (state, name, namespace, kind, synced, ready, since, message,
+// age), with a minus before it to turn that column's order round.
 export function getObjects(q: string, cursor?: string, signal?: AbortSignal, sort = "") {
   const p = new URLSearchParams({ q, limit: "100" });
   if (cursor) p.set("cursor", cursor);
