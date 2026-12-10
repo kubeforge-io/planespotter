@@ -115,9 +115,22 @@ jobs:
       - run: helm package charts/planespotter --version "$VERSION" --app-version "$VERSION" -d dist
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # The registry sometimes takes the chart and then cannot find it
+        # when asked to tag it. Pushing again is safe: the same chart gets
+        # the same digest. The push only counts once the version can be
+        # read back by its tag.
         run: |
           echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          helm push "dist/planespotter-$VERSION.tgz" "oci://$CHARTS"
+          for attempt in 1 2 3 4 5; do
+            if helm push "dist/planespotter-$VERSION.tgz" "oci://$CHARTS" &&
+               helm show chart "oci://$CHARTS/planespotter" --version "$VERSION" >/dev/null; then
+              exit 0
+            fi
+            echo "::warning::chart push failed, attempt $attempt of 5"
+            sleep $((attempt * 10))
+          done
+          echo "::error::the chart could not be pushed to $CHARTS after 5 attempts"
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: chart
@@ -146,6 +159,11 @@ jobs:
           helm install crossplane crossplane-stable/crossplane -n crossplane-system --create-namespace --wait --timeout 5m
       - name: Install Planespotter from the registry
         run: |
+          # What was pushed a moment ago is not always readable at once.
+          for attempt in 1 2 3 4 5 6; do
+            helm show chart "oci://$CHARTS/planespotter" --version "$VERSION" >/dev/null && break
+            echo "chart $VERSION is not readable yet, attempt $attempt of 6"; sleep 10
+          done
           helm install planespotter "oci://$CHARTS/planespotter" --version "$VERSION" -n planespotter --create-namespace \
             --set replicaCount=2 --wait --timeout 5m
       - run: hack/smoke.sh

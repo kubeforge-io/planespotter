@@ -206,6 +206,8 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v0.2.0-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
 
+Publishing is safe to repeat. If a job of the release fails for a reason that is not in the code, such as the registry refusing a push, re-run the failed jobs of that run: nothing needs a new tag.
+
 ## What it does not do
 
 It has no authentication, keeps no history of what changed, exports no metrics, cannot be installed for a single namespace, and its images are not signed.
