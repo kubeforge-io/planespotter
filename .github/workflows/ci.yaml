@@ -95,10 +95,46 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: planespotter
-      - name: Build and load the image
-        run: |
-          docker build -t planespotter:ci --build-arg VERSION=ci .
-          kind load docker-image planespotter:ci --name planespotter
+      # The image build compiles in cache mounts (see the Dockerfile), and
+      # these steps keep the mounts between runs. A cache saved on main can
+      # be read by pull requests and by a release; one saved anywhere else
+      # only by that branch. The key changes with the dependencies and once
+      # a week, and falls back to the last one, so a build is never cold
+      # and a cache made stale by a new compiler does not outlive the week.
+      - uses: docker/setup-buildx-action@v4
+        id: buildx
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: gocache
+        with:
+          path: .cache/image
+          key: image-go-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            image-go-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}-
+            image-go-
+      - uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-map: |
+            {
+              ".cache/image/go-build": "/root/.cache/go-build",
+              ".cache/image/go-mod": "/go/pkg/mod"
+            }
+          skip-extraction: ${{ steps.gocache.outputs.cache-hit }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: planespotter:ci
+          build-args: VERSION=ci
+      # A release builds for arm64 too. When main is about to save a new
+      # cache, compile for it once so the release finds that in the cache.
+      - name: Compile for arm64 into the cache
+        if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
+        run: docker buildx build --platform linux/arm64 --target build --build-arg VERSION=ci .
+      - name: Load the image into the cluster
+        run: kind load docker-image planespotter:ci --name planespotter
       - name: Install Crossplane
         run: |
           helm repo add crossplane-stable https://charts.crossplane.io/stable
