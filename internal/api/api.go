@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -164,13 +165,12 @@ func objects(ix *index.Index, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var order index.Order
-	switch s := p.Get("sort"); s {
-	case "":
-	case "since", "-since", "age", "-age":
-		order = index.Order{By: strings.TrimPrefix(s, "-"), Oldest: strings.HasPrefix(s, "-")}
-	default:
-		writeError(w, http.StatusBadRequest, "sort is one of since, -since, age, -age")
-		return
+	if s := p.Get("sort"); s != "" {
+		order = index.Order{By: strings.TrimPrefix(s, "-"), Desc: strings.HasPrefix(s, "-")}
+		if !slices.Contains(index.Columns, order.By) {
+			writeError(w, http.StatusBadRequest, "sort is one of "+strings.Join(index.Columns, ", ")+", with a - before it to turn the order round")
+			return
+		}
 	}
 	res := ix.QueryOrdered(q, order, after, limit)
 	out := struct {

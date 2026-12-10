@@ -147,18 +147,12 @@ export function List(_: { status: Status | null }) {
         <Sidebar page={page ?? (error ? all : null)} all={all} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
         <main>
           <Summary page={page} shown={rows.length} q={q} setState={setState} failed={!!error} />
-          <Table cols={[112, "3fr", "1.8fr", "2.6fr", 82, 82, 62, "2.6fr", 58]}>
+          <Table cols={[112, "3fr", "1.8fr", "2.6fr", 94, 88, 78, "2.6fr", 70]}>
             <thead>
               <tr>
-                <th>State</th>
-                <th>Name</th>
-                <th>Namespace</th>
-                <th>Kind</th>
-                <th>Synced</th>
-                <th>Ready</th>
-                <SortHead by="since" sort={sort} setSort={setSort} title="How long it has been in the state it is in: when the condition that decides it last changed">Since</SortHead>
-                <th>Message</th>
-                <SortHead by="age" sort={sort} setSort={setSort} title="Time since it was created">Age</SortHead>
+                {COLUMNS.map((c) => (
+                  <SortHead key={c.by} by={c.by} sort={sort} setSort={setSort} title={c.title}>{c.label}</SortHead>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -207,16 +201,34 @@ export function List(_: { status: Status | null }) {
   );
 }
 
-// SortHead is a column the list can be ordered by. A first click puts the
-// shortest time first, which is what broke, or was made, most recently; a
-// second the longest; a third returns to the order of names.
+// COLUMNS are the list's columns. Every one of them orders the list, and
+// title says what it holds and which end comes first.
+const COLUMNS = [
+  { by: "state", label: "State", title: "How it is doing. Ordered worst first: unhealthy, not ready yet, being deleted, inactive, healthy" },
+  { by: "name", label: "Name", title: "Its name. Ordered from a to z" },
+  { by: "namespace", label: "Namespace", title: "Its namespace, then its name. What has no namespace comes first" },
+  { by: "kind", label: "Kind", title: "Its kind, then the kind's API group. Ordered from a to z" },
+  { by: "synced", label: "Synced", title: "Whether what was asked for could be applied. Ordered False, Unknown, True" },
+  { by: "ready", label: "Ready", title: "Whether it is ready to use. Ordered False, Unknown, True" },
+  { by: "since", label: "Since", title: "How long it has been in the state it is in: when the condition that decides it last changed. Ordered shortest first, which is the most recent" },
+  { by: "message", label: "Message", title: "What it reports. Ordered from a to z" },
+  { by: "age", label: "Age", title: "Time since it was created. Ordered shortest first, which is the newest" },
+];
+
+// SortHead is a column heading, and every heading orders the list. The
+// list is always in some order, by namespace and name unless asked
+// otherwise, and the heading it is ordered by carries the arrow: selecting
+// that one turns the order round, selecting another orders by it. The
+// others show where their arrow would be when pointed at.
 function SortHead({ by, sort, setSort, title, children }: { by: string; sort: string; setSort: (s: string) => void; title: string; children: React.ReactNode }) {
-  const state = sort === by ? "ascending" : sort === `-${by}` ? "descending" : "none";
+  const now = sort || "namespace";
+  const state = now === by ? "ascending" : now === `-${by}` ? "descending" : "none";
+  const next = state === "ascending" ? `-${by}` : by;
   return (
-    <th aria-sort={state} title={title}>
-      <button className="sort" onClick={() => setSort(state === "none" ? by : state === "ascending" ? `-${by}` : "")} title={`${title}. Click to sort: ${state === "none" ? "shortest first" : state === "ascending" ? "longest first" : "back to name order"}`}>
-        {children}
-        <span className="arrow" aria-hidden="true">{state === "ascending" ? "▲" : state === "descending" ? "▼" : ""}</span>
+    <th aria-sort={state} className="sortable">
+      <button className="sort" onClick={() => setSort(next === "namespace" ? "" : next)} title={`${title}. Select to ${state === "none" ? "order by it" : "turn the order round"}`}>
+        <span className="label">{children}</span>
+        <span className="arrow" aria-hidden="true">{state === "descending" ? "▼" : "▲"}</span>
       </button>
     </th>
   );

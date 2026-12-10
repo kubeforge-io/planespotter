@@ -31,7 +31,7 @@ Every object has a slot number, and for every value that can be filtered on (`ki
 - A filter is a few ANDs and ORs over bitmaps.
 - A total, a sidebar count or a "not ready" number is a bit count; no object is looked at.
 - Only names, labels and free text look at objects, and only at those the bitmaps left.
-- Rows are read from an ordered index from a cursor, so a late page costs what the first does.
+- Rows are read from an ordered index from a cursor, so a late page costs what the first does. That index is in order of namespace and name. Any other order sorts what the filter matches for each page: 50 to 100 ms for 100,000 unfiltered rows, less for fewer.
 
 Health, categories and the relations between objects are derived in one place on the server (`internal/semantics`, `internal/api/related.go`), following the conditions each Crossplane kind writes.
 
