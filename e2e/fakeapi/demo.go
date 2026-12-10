@@ -87,7 +87,7 @@ func demo(s *server) {
 				cat = "provider"
 			}
 			b.kind(base, "v1beta1", "ClusterProviderConfig", "clusterproviderconfigs", false, "Provider/"+p.name, "crossplane", cat, p.family)
-			b.put(base+"/v1beta1", "ClusterProviderConfig", "", "default", 2000, nil, obj{"credentials": obj{"source": "InjectedIdentity"}})
+			b.put(base+"/v1beta1", "ClusterProviderConfig", "", "default", 2000, obj{"uid": "uid-config-" + p.family}, obj{"credentials": obj{"source": "InjectedIdentity"}})
 		}
 	}
 	for _, f := range []string{"function-go-templating", "function-patch-and-transform", "function-auto-ready"} {
@@ -109,10 +109,10 @@ func demo(s *server) {
 		parts             []part
 	}
 	apis := []api{
-		{"XDatabase", "xdatabase-aws-postgres", []part{{"aws", "Instance", "db"}, {"aws", "SubnetGroup", "subnets"}, {"aws", "ParameterGroup", "params"}, {"aws", "SecurityGroup", "db"}, {"aws", "SecurityGroupRule", "ingress"}, {"aws", "Role", "monitoring"}}},
+		{"XDatabase", "xdatabase-aws-postgres", []part{{"aws", "Instance", "db"}, {"aws", "SubnetGroup", "subnets"}, {"aws", "ParameterGroup", "params"}, {"aws", "SecurityGroup", "db-access"}, {"aws", "SecurityGroupRule", "ingress"}, {"aws", "Role", "monitoring"}}},
 		{"XBucket", "xbucket-aws", []part{{"aws", "Bucket", "bucket"}, {"aws", "BucketPolicy", "policy"}, {"aws", "BucketVersioning", "versioning"}, {"aws", "Policy", "access"}}},
-		{"XQueue", "xqueue-aws", []part{{"aws", "Queue", "queue"}, {"aws", "Role", "consumer"}, {"aws", "RolePolicyAttachment", "consumer"}}},
-		{"XNetwork", "xnetwork-azure", []part{{"azure", "VirtualNetwork", "vnet"}, {"azure", "Subnet", "apps"}, {"azure", "Subnet", "data"}, {"azure", "SecurityGroup", "nsg"}, {"azure", "Account", "flowlogs"}, {"azure", "Container", "flowlogs"}}},
+		{"XQueue", "xqueue-aws", []part{{"aws", "Queue", "queue"}, {"aws", "Role", "consumer"}, {"aws", "RolePolicyAttachment", "consumer-policy"}}},
+		{"XNetwork", "xnetwork-azure", []part{{"azure", "VirtualNetwork", "vnet"}, {"azure", "Subnet", "apps"}, {"azure", "Subnet", "data"}, {"azure", "SecurityGroup", "nsg"}, {"azure", "Account", "flowlogs"}, {"azure", "Container", "flowlogs-archive"}}},
 		{"XCluster", "xcluster-gcp", []part{{"gcp", "Network", "net"}, {"gcp", "Subnetwork", "nodes"}, {"gcp", "Instance", "node-a"}, {"gcp", "Instance", "node-b"}, {"gcp", "Disk", "data-a"}, {"gcp", "Disk", "data-b"}, {"kubernetes", "Object", "namespace"}, {"helm", "Release", "ingress"}}},
 		{"XRepository", "xrepository-github", []part{{"github", "Repository", "repo"}, {"github", "BranchProtection", "main"}}},
 	}
@@ -271,5 +271,19 @@ func demo(s *server) {
 			"involvedObject": obj{"uid": uid}, "type": typ, "reason": reason, "message": msg, "count": count,
 			"firstTimestamp": ago(2.4), "lastTimestamp": ago(0.05), "source": obj{"component": "managed/bucket.s3.aws.m.upbound.io"}})
 	}
+	// Every object has an identity of its own, as in a cluster. Two that
+	// shared one would be one object to Planespotter, and its totals would
+	// stop adding up.
+	seen := map[string]string{}
+	for path, list := range s.lists {
+		for _, o := range list {
+			uid := o["metadata"].(obj)["uid"].(string)
+			if other, ok := seen[uid]; ok {
+				panic("demo: " + uid + " is in both " + other + " and " + path)
+			}
+			seen[uid] = path
+		}
+	}
+
 	event("team-data", "uid-team-data-features-3-bucket-bucket", "Warning", "CannotCreateExternalResource", "cannot create Bucket: AccessDenied", 38)
 }
