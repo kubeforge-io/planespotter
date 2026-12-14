@@ -93,6 +93,9 @@
         "events": {
           "type": "boolean"
         },
+        "crossplaneDeployment": {
+          "type": "boolean"
+        },
         "extraRules": {
           "type": "array",
           "items": {

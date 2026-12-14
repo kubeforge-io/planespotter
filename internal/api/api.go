@@ -32,6 +32,7 @@ type Info struct {
 // views say they are unavailable.
 func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	mux := http.NewServeMux()
+	vs := &versions{c: c}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, struct {
@@ -50,6 +51,7 @@ func New(ix *index.Index, c Getter, ui fs.FS, info Info) http.Handler {
 	mux.HandleFunc("/api/v1/objects/{uid}/pipeline", func(w http.ResponseWriter, r *http.Request) { pipeline(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/objects/{uid}/events", func(w http.ResponseWriter, r *http.Request) { events(ix, c, w, r) })
 	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) { overview(ix, w, r) })
+	mux.HandleFunc("/api/v1/versions", vs.serve)
 	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) { packages(ix, w, r) })
 	mux.HandleFunc("/api/v1/apis", func(w http.ResponseWriter, r *http.Request) { apis(ix, w, r) })
 	mux.HandleFunc("/api/v1/errors", func(w http.ResponseWriter, r *http.Request) { errorClusters(ix, w, r) })

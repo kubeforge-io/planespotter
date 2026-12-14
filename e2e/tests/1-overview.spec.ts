@@ -25,6 +25,13 @@ test.describe("overview", () => {
     await expectNoOverflow(page);
   });
 
+  test("the platform says which Crossplane and which Kubernetes it runs on", async ({ page }) => {
+    await page.goto("/");
+    // Crossplane's is the image of its Deployment; Kubernetes' is what the API server says.
+    await expect(page.locator(".platform .sechead .runs")).toHaveText("Crossplane v2.2.0 on Kubernetes v1.35.1");
+    await expectNoOverflow(page);
+  });
+
   test("what resources point at and does not exist fails a check", async ({ page }) => {
     await page.goto("/");
     await expect(check(page, "Compositions")).toContainText("function-auto-redy is not installed");

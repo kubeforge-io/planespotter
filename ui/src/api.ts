@@ -243,6 +243,13 @@ export interface PipelineStep {
 export const getPipeline = (uid: string, signal?: AbortSignal) => get<{ mode: string; steps: PipelineStep[] }>(`/api/v1/objects/${enc(uid)}/pipeline`, signal);
 export const getPackages = (signal?: AbortSignal) => get<{ packages: Package[] }>("/api/v1/packages", signal);
 export const getApis = (signal?: AbortSignal) => get<{ apis: ApiDef[] }>("/api/v1/apis", signal);
+// What one part of the control plane runs; why says what stood in the way
+// when that is not known.
+export interface Version {
+  version?: string;
+  why?: string;
+}
+export const getVersions = (signal?: AbortSignal) => get<{ kubernetes: Version; crossplane: Version }>("/api/v1/versions", signal);
 export const getOverview = (signal?: AbortSignal) => get<Overview>("/api/v1/overview", signal);
 export const listPath = (q: string) => `/resources?q=${enc(q)}`;
 

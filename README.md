@@ -112,6 +112,7 @@ The values that matter. All of them are in the [chart's README](charts/planespot
 | `qps` | `50` | Requests per second to the API server, at most |
 | `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. The chart binds the role you name and cannot see what it grants, so it must be one that only reads; the well-known admin and edit roles are refused. Set to `""` if you run Crossplane without its RBAC manager |
 | `rbac.events` | `true` | Read Events, for the Events tab |
+| `rbac.crossplaneDeployment` | `true` | Read the Deployment called `crossplane`, and no other, for the Crossplane version on the overview |
 | `rbac.extraRules` | `[]` | Read access to kinds your composites compose that are not Crossplane's, such as ConfigMaps. Only `get`, `list` and `watch`; Secrets, wildcards and subresources are refused |
 | `imagePullSecrets` | `[]` | Pull secrets for the image |
 | `httpRoute.enabled` | `false` | A Gateway API HTTPRoute to your Gateway, named in `httpRoute.parentRefs`. See the warning below first |
