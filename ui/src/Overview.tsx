@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getApis, getFacets, getOverview, getPackages, listPath, notReady, WORKLOAD, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable } from "./api";
+import { getApis, getFacets, getOverview, getPackages, getVersions, listPath, notReady, WORKLOAD, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable, type Version } from "./api";
 import { Copy, Hero, rowGo, Section, SplitBar, Table } from "./parts";
 import { Link } from "./router";
 import { GROUPS, TileMap, useWidth, type Group } from "./TileMap";
@@ -17,6 +17,7 @@ export function Overview() {
   const { data, error } = useLive(getOverview);
   const pk = useLive(getPackages).data;
   const ap = useLive(getApis).data;
+  const vs = useLive(getVersions).data;
   // The verdict and the map count the workload only. The platform has its
   // checks and its inventory, and counting its objects here too would make a
   // total no figure beside it adds up to.
@@ -73,7 +74,13 @@ export function Overview() {
         <section className="panel platform">
           <header className="sechead">
             <h3>Platform</h3>
-            <span className="hint">What everything else is built on</span>
+            {vs ? (
+              <span className="hint runs">
+                <Runs what="Crossplane" v={vs.crossplane} /> on <Runs what="Kubernetes" v={vs.kubernetes} />
+              </span>
+            ) : (
+              <span className="hint">What everything else is built on</span>
+            )}
           </header>
           <ul className="checks">
             {checks.map((c) => <CheckRow key={c.label} c={c} />)}
@@ -117,6 +124,17 @@ function Figure({ label, value, to, bad, good }: { label: string; value: number;
       <span className="value">{value.toLocaleString()}</span>
       <span className="foot">{bad ? <b>{bad}</b> : good}</span>
     </Link>
+  );
+}
+
+// Runs is the version of one part of the control plane: what everything
+// else is built on, by name. Not known, it is a dash that says why when
+// pointed at: a gap in what may be read, not a fault of the platform.
+function Runs({ what, v }: { what: string; v: Version }) {
+  return (
+    <span className="run" title={v.version ? undefined : v.why}>
+      {what} {v.version ? <span className="mono">{v.version}</span> : <span className="none">–</span>}
+    </span>
   );
 }
 

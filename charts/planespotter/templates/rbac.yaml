@@ -17,6 +17,14 @@ rules:
     resources: ["events"]
     verbs: ["get", "list", "watch"]
   {{- end }}
+  {{- if .Values.rbac.crossplaneDeployment }}
+  # Crossplane's own Deployment says which version of it runs. By name: no
+  # other Deployment can be read.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["crossplane"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
   {{- range .Values.rbac.extraRules }}
   {{- range .resources }}
   {{- if or (eq . "secrets") (contains "*" .) (contains "/" .) }}

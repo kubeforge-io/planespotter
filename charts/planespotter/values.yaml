@@ -34,6 +34,10 @@ rbac:
   # Read Events, for the Events tab of a resource. Without it the tab says
   # that events cannot be read, and everything else works.
   events: true
+  # Read the Deployment called crossplane, and no other, for the Crossplane
+  # version on the overview. Without it the overview shows a dash for the
+  # version, and everything else works.
+  crossplaneDeployment: true
   # Further read access, for kinds your composites compose that are not
   # Crossplane's. Only get, list and watch are accepted, and never on Secrets.
   # extraRules:

@@ -13,6 +13,12 @@ if grep 'verbs:' <<<"$out" | grep -vE "$read_only"; then
 fi
 if grep -q '^kind: Role$' <<<"$out"; then echo "chart: one replica must not get a Role" >&2; exit 1; fi
 
+# Of Deployments, only Crossplane's own can be read, and only if wanted.
+grep -A1 'resources: \["deployments"\]' <<<"$out" | grep -q 'resourceNames: \["crossplane"\]' || { echo "chart: Deployments are not restricted to crossplane" >&2; exit 1; }
+if helm template ps $chart --set rbac.crossplaneDeployment=false | grep -q '"deployments"'; then
+  echo "chart: rbac.crossplaneDeployment=false still grants Deployments" >&2; exit 1
+fi
+
 # Several replicas add exactly one thing: the Lease, by name.
 out=$(helm template ps $chart -n planespotter --set replicaCount=2)
 extra=$(grep 'verbs:' <<<"$out" | grep -vE "$read_only" | sort | tr -d ' \n')

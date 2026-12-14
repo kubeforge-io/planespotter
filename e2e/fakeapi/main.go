@@ -37,6 +37,19 @@ type server struct {
 	// asked counts requests per collection, so a test can tell what was
 	// never asked for.
 	asked map[string]int
+	// kubernetes is the version the "API server" says it is.
+	kubernetes string
+}
+
+// crossplane installs Crossplane itself, the way its chart does: the
+// Deployment whose image says which version runs.
+func (s *server) crossplane(version string) {
+	s.lists["/apis/apps/v1/deployments"] = []obj{{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": obj{"name": "crossplane", "namespace": "crossplane-system", "uid": "uid-crossplane-deployment", "resourceVersion": "1",
+			"labels": obj{"app": "crossplane", "app.kubernetes.io/version": strings.TrimPrefix(version, "v")}},
+		"spec": obj{"template": obj{"spec": obj{"containers": []obj{{"name": "crossplane", "image": "xpkg.crossplane.io/crossplane/crossplane:" + version}}}}},
+	}}
 }
 
 func main() {
@@ -48,8 +61,12 @@ func main() {
 	context := "e2e-cluster"
 	switch *which {
 	case "e2e":
+		s.kubernetes = "v1.35.1"
+		s.crossplane("v2.2.0")
 		fixture(s)
 	case "demo":
+		s.kubernetes = "v1.35.2"
+		s.crossplane("v2.2.1")
 		demo(s)
 		context = "prod-euw1"
 	default:
@@ -84,6 +101,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/readyz":
 		w.Write([]byte("ok"))
+		return
+	case path == "/version":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(obj{"major": "1", "minor": "35", "gitVersion": s.kubernetes})
 		return
 	case strings.HasPrefix(path, "/__e2e/"):
 		s.control(w, r, strings.TrimPrefix(path, "/__e2e/"))

@@ -19,9 +19,13 @@ fail() { echo "smoke: $*" >&2; exit 1; }
 kinds=$(curl -fsS "$url/api/v1/kinds")
 grep -q '"kind":"Provider"' <<<"$kinds" || fail "Crossplane's Provider kind is not followed"
 grep -q '"state":"forbidden"' <<<"$kinds" && fail "a kind is forbidden"
+versions=$(curl -fsS "$url/api/v1/versions")
+grep -qE '"kubernetes":\{"version":"v[0-9]' <<<"$versions" || fail "the Kubernetes version is not known: $versions"
+grep -qE '"crossplane":\{"version":"v[0-9]' <<<"$versions" || fail "the Crossplane version is not known: $versions"
 curl -fsS "$url/" | grep -qi '<!doctype html' || fail "the UI is not served"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/api/v1/objects")" = 405 ] || fail "POST was not refused"
 sa=system:serviceaccount:$ns:planespotter
 [ "$(kubectl auth can-i get secrets -A --as "$sa" || true)" = no ] || fail "the ServiceAccount can read Secrets"
+[ "$(kubectl auth can-i get deployments -A --as "$sa" || true)" = no ] || fail "the ServiceAccount can read every Deployment"
 [ "$(kubectl auth can-i delete providers.pkg.crossplane.io --as "$sa" || true)" = no ] || fail "the ServiceAccount can delete"
 echo "smoke: ok ($(curl -fsS "$url/api/v1/status"))"
