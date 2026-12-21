@@ -37,7 +37,7 @@ Crossplane must be installed first. A value the chart does not know is rejected 
 | `clusterName` | `""` | Name shown in the UI |
 | `qps` | `50` | Requests per second to the API server, at most |
 | `extraEnv` | `[]` | Further environment variables, such as `HTTPS_PROXY` |
-| `resources` | 100m, 256Mi; limit 512Mi | Allow 150Mi plus 2Ki per resource. The Go heap limit follows the memory limit |
+| `resources` | 100m, 256Mi; limit 512Mi | Allow 150Mi plus 2Ki per resource. The Go runtime is held a tenth under the memory limit |
 
 ### Access to the cluster
 

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"k8s.io/client-go/rest"
 
@@ -303,4 +304,89 @@ func TestStoppedKindReleasesItsSlot(t *testing.T) {
 	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
 	g.stop("buckets.aws.example.org")
 	wait(t, "the slot to be given back", func() bool { return len(g.slots) == 0 })
+}
+
+// A list that breaks part-way, as one cut off by a proxy or by an API server
+// that is shutting down, is a failure like any other: it is asked for again
+// after a delay that grows, not at once and for as long as it keeps breaking.
+// Each attempt reads the whole kind from the API server.
+func TestBrokenListBacksOff(t *testing.T) {
+	for _, mode := range []string{"streaming list", "paged list"} {
+		t.Run(mode, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mode == "paged list" && r.URL.Query().Get("sendInitialEvents") == "true" {
+					http.Error(w, `{"message":"sendInitialEvents is not supported"}`, http.StatusBadRequest)
+					return
+				}
+				hits.Add(1)
+				if mode == "paged list" {
+					fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[{"metadata":{"name":"a","uid":"u-a"}},`)
+				} else {
+					json.NewEncoder(w).Encode(map[string]any{"type": "ADDED", "object": mr("Bucket", "a", "u-a", "True")})
+				}
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler) // the connection drops before the list is complete
+			}))
+			defer srv.Close()
+			c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ix := index.New()
+			const retry = 20 * time.Millisecond
+			g := New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Retry: retry})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+			ix.SetKind(k)
+			g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+			wait(t, "the kind to be reported as failing", func() bool { return ix.Status().Kinds["failed"] == 1 })
+			// As in the outage above: doubling from 20ms allows 5 attempts.
+			time.Sleep(30 * retry)
+			if n := hits.Load(); n > 8 {
+				t.Errorf("%d lists in %v: a list that breaks is asked for again without a pause", n, 30*retry)
+			}
+		})
+	}
+}
+
+// Resources that come and go leave nothing behind: the label values only
+// they had are forgotten with them, not kept for as long as the process runs.
+func TestStringsOfDeletedObjectsAreForgotten(t *testing.T) {
+	ix := index.New()
+	g := New(nil, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{})
+	k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+	ix.SetKind(k)
+	sink := &kindSink{g: g, ctx: context.Background(), kind: k}
+	obj := func(i int) *slim {
+		var s slim
+		s.APIVersion, s.Kind = "aws.example.org/v1", "Bucket"
+		s.Metadata.Name, s.Metadata.UID = fmt.Sprint("b", i), fmt.Sprint("u", i)
+		s.Metadata.Labels = map[string]string{"crossplane.io/claim-name": fmt.Sprint("claim-", i)}
+		return &s
+	}
+	const n, stay = 3 * minSweep, 10
+	for i := 0; i < n; i++ {
+		sink.upsert(obj(i))
+	}
+	for i := stay; i < n; i++ {
+		sink.remove(obj(i))
+	}
+	if got := g.in.Len(); got < n {
+		t.Fatalf("%d strings held for %d objects, before any sweep", got, n)
+	}
+	g.sweepOnce()
+	// Each object that stays has one string of its own; the kind, the
+	// version and the label's key are shared.
+	if got := g.in.Len(); got > stay+10 {
+		t.Errorf("%d strings held for the %d objects that are left", got, stay)
+	}
+	// What is left is still what new objects share.
+	a, _ := ix.Get("u0")
+	sink.upsert(obj(n))
+	b, _ := ix.Get(fmt.Sprint("u", n))
+	if unsafe.StringData(a.Kind) != unsafe.StringData(b.Kind) {
+		t.Error("an object read after the sweep does not share its kind's name with one read before")
+	}
 }

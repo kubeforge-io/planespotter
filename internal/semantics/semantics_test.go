@@ -224,3 +224,46 @@ func TestCompositeWaitingIsNotAnErrorButUnsyncedIs(t *testing.T) {
 		t.Errorf("could not apply a part: summary %q, error id %q; want the Synced message, counted as an error", blocked.Summary, blocked.ErrorID)
 	}
 }
+
+// Interned has to name every string Project shares: one it leaves out is
+// forgotten by a sweep while objects still have it, and is then held once
+// per object again instead of once.
+func TestInternedNamesWhatProjectShares(t *testing.T) {
+	docs := map[string]string{
+		RoleManaged: `{"apiVersion":"s3.aws.upbound.io/v1beta1","kind":"Bucket",
+			"metadata":{"name":"b","namespace":"team-a","uid":"u1","labels":{"crossplane.io/claim-name":"shop"},"finalizers":["finalizer.managedresource.crossplane.io"]},
+			"spec":{"providerConfigRef":{"name":"default","kind":"ClusterProviderConfig"}},
+			"status":{"conditions":[{"type":"Synced","status":"False","reason":"ReconcileError","message":"create failed: access denied"},{"type":"Ready","status":"False","reason":"Creating"}]}}`,
+		RoleComposite: `{"apiVersion":"example.org/v1","kind":"XShop","metadata":{"name":"shop-x","uid":"u2"},
+			"spec":{"compositionRef":{"name":"shops"},"compositionRevisionRef":{"name":"shops-abc"},"compositionUpdatePolicy":"Manual",
+				"claimRef":{"apiVersion":"example.org/v1","kind":"Shop","namespace":"team-a","name":"shop"},
+				"resourceRefs":[{"apiVersion":"s3.aws.upbound.io/v1beta1","kind":"Bucket","name":"b"}]}}`,
+		RoleCore: `{"apiVersion":"apiextensions.crossplane.io/v1","kind":"Composition","metadata":{"name":"shops","uid":"u3",
+				"labels":{"pkg.crossplane.io/package":"platform","crossplane.io/composition-name":"shops"},
+				"ownerReferences":[{"kind":"ConfigurationRevision","name":"platform-1","uid":"o1","controller":true}]},
+			"spec":{"package":"xpkg.example.org/platform:v1","desiredState":"Active","group":"example.org","scope":"Namespaced","mode":"Pipeline",
+				"names":{"kind":"XShop"},"claimNames":{"kind":"Shop"},"versions":[{"name":"v1","served":true}],
+				"compositeTypeRef":{"apiVersion":"example.org/v1","kind":"XShop"},
+				"pipeline":[{"step":"render","functionRef":{"name":"function-go-templating"}}],
+				"of":{"apiVersion":"ec2.aws.upbound.io/v1beta1","kind":"VPC","resourceRef":{"name":"vpc","namespace":"net"}},
+				"by":{"apiVersion":"eks.aws.upbound.io/v1beta1","kind":"Cluster","resourceRef":{"name":"eks"}}},
+			"status":{"currentRevision":"platform-1"}}`,
+	}
+	for role, doc := range docs {
+		var s Slim
+		if err := json.Unmarshal([]byte(doc), &s); err != nil {
+			t.Fatal(err)
+		}
+		in := NewInterner()
+		o := Project(&s, "", role, in)
+		before := in.Len()
+		in.Sweep(func(mark func(string)) { o.Interned(mark) })
+		if after := in.Len(); after != before || before < 5 {
+			t.Errorf("%s: %d of %d shared strings are named by Interned", role, after, before)
+		}
+		in.Sweep(func(func(string)) {})
+		if in.Len() != 0 {
+			t.Errorf("%s: %d strings are kept that nothing has", role, in.Len())
+		}
+	}
+}

@@ -58,3 +58,21 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 		t.Error("run returned before the request was answered")
 	}
 }
+
+func TestRuntimeLimitLeavesRoomUnderTheContainers(t *testing.T) {
+	for _, c := range []struct {
+		container, gomemlimit string
+		want                  int64
+	}{
+		{"536870912", "", 483183819}, // 512Mi: a tenth is left to what the runtime does not count
+		{"536870912", "400MiB", 0},   // GOMEMLIMIT is the operator's own choice, and stays
+		{"", "", 0},                  // outside the chart there is no limit to follow
+		{"0", "", 0},                 // a container without a limit
+		{"512Mi", "", 0},             // not a number of bytes
+		{"9223372036854775807", "", 8301034833169298220},
+	} {
+		if got := runtimeLimit(c.container, c.gomemlimit); got != c.want {
+			t.Errorf("container limit %q, GOMEMLIMIT %q: %d, want %d", c.container, c.gomemlimit, got, c.want)
+		}
+	}
+}

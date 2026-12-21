@@ -112,7 +112,7 @@ The values that matter. All of them are in the [chart's README](charts/planespot
 | --- | --- | --- |
 | `clusterName` | `""` | Name shown in the UI, to tell clusters apart |
 | `replicaCount` | `1` | Two or more share one set of watches through a Lease. They add availability, not capacity |
-| `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go heap limit follows it |
+| `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go runtime is held a tenth under it |
 | `qps` | `50` | Requests per second to the API server, at most |
 | `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. The chart binds the role you name and cannot see what it grants, so it must be one that only reads; the well-known admin and edit roles are refused. Set to `""` if you run Crossplane without its RBAC manager |
 | `rbac.events` | `true` | Read Events, for the Events tab |

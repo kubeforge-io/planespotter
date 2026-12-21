@@ -108,9 +108,13 @@ func (f *follower[T, P]) run(ctx context.Context) {
 	rv := ""
 	for ctx.Err() == nil {
 		var err error
-		if rv == "" {
+		// listing is true for as long as this turn has not got past the
+		// list: what fails then failed before there was anything to resume.
+		listing := rv == ""
+		if listing {
 			if rv, err = f.sync(ctx); err == nil {
 				f.reached(false)
+				listing = false
 			}
 		}
 		if err == nil {
@@ -119,16 +123,20 @@ func (f *follower[T, P]) run(ctx context.Context) {
 		switch {
 		case ctx.Err() != nil:
 			return
-		case err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
-			// The server closes watches from time to time; resume from rv.
-			continue
-		case errors.Is(err, errResync):
-			rv = ""
-			continue
 		case kube.IsStatus(err, http.StatusNotFound):
 			f.sink.failed(err)
 			return // the kind is gone; discovery starts a new follower if it returns
-		case kube.IsStatus(err, http.StatusGone):
+		case listing:
+			// A list that broke, or was refused as too old, starts again
+			// from nothing, and each attempt reads the whole kind. It waits
+			// its turn like any failure: one that keeps breaking, behind a
+			// proxy that cuts long responses for one, would otherwise be
+			// asked for again without a pause for as long as it does.
+			rv = ""
+		case err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+			// The server closes watches from time to time; resume from rv.
+			continue
+		case errors.Is(err, errResync) || kube.IsStatus(err, http.StatusGone):
 			rv = ""
 			continue
 		}

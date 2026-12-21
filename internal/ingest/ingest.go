@@ -23,6 +23,9 @@ type Options struct {
 	PageSize int
 	// Retry is the first delay after a failed request. Zero means one second.
 	Retry time.Duration
+	// Sweep is how often the strings shared between objects are checked
+	// for ones nothing uses any more. Zero means every ten minutes.
+	Sweep time.Duration
 }
 
 // Ingester owns every watch Planespotter holds.
@@ -35,6 +38,8 @@ type Ingester struct {
 	streaming atomic.Bool
 	// slots limits concurrent first syncs.
 	slots chan struct{}
+	// swept is how many shared strings were left after the last sweep.
+	swept int
 
 	// refKinds holds every kind a composite has referenced; refQueue feeds
 	// the ones not yet looked at to followComposed.
@@ -59,6 +64,9 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 	if o.PageSize <= 0 {
 		o.PageSize = 500
 	}
+	if o.Sweep <= 0 {
+		o.Sweep = 10 * time.Minute
+	}
 	g := &Ingester{c: c, ix: ix, log: log, opts: o, in: semantics.NewInterner(), workers: map[string]*worker{},
 		slots: make(chan struct{}, o.SyncConcurrency), refQueue: make(chan gvk, 4096), discovered: make(chan struct{})}
 	g.streaming.Store(true)
@@ -69,11 +77,49 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 // kind. It returns when the context ends.
 func (g *Ingester) Run(ctx context.Context) {
 	go g.followComposed(ctx)
+	go g.sweep(ctx)
 	f := &follower[crd, *crd]{
 		c: g.c, path: "/apis/apiextensions.k8s.io/v1/customresourcedefinitions", pageSize: 100,
 		streaming: &g.streaming, sink: &crdSink{g: g, ctx: ctx}, retry: g.opts.Retry,
 	}
 	f.run(ctx)
+}
+
+// minSweep is the number of shared strings below which none are looked for
+// that could go: a few thousand short strings are not worth a pass over
+// every object.
+const minSweep = 4096
+
+// sweep forgets, from time to time, the shared strings no object has any
+// more. The interner holds every label value and every error text it was
+// ever given, and a cluster where resources come and go, or fail with a
+// different message each time, gives it new ones for as long as it runs.
+//
+// A sweep reads every object, so it only happens once the strings have
+// doubled since the last one: in a cluster that stands still, never.
+func (g *Ingester) sweep(ctx context.Context) {
+	t := time.NewTicker(g.opts.Sweep)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		g.sweepOnce()
+	}
+}
+
+func (g *Ingester) sweepOnce() {
+	before := g.in.Len()
+	if before < minSweep || before < 2*g.swept {
+		return
+	}
+	g.in.Sweep(func(mark func(string)) {
+		g.ix.Each(func(o *semantics.Obj) { o.Interned(mark) })
+	})
+	g.swept = g.in.Len()
+	g.log.Debug("forgot shared strings no object has any more", "before", before, "after", g.swept)
 }
 
 // ---- discovery ----

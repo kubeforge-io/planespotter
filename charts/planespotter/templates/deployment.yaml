@@ -58,8 +58,12 @@ spec:
             - --lease-name={{ include "planespotter.leaseName" . }}
             {{- end }}
           env:
-            # The Go runtime keeps its heap under the container's limit.
-            - name: GOMEMLIMIT
+            # The container's memory limit, in bytes. Planespotter keeps what
+            # the Go runtime uses a tenth under it: the kernel counts more
+            # against the limit than the runtime knows of, and ends the
+            # container the moment it is reached. Set GOMEMLIMIT instead to
+            # choose the runtime's limit yourself.
+            - name: PLANESPOTTER_MEMORY_LIMIT
               valueFrom:
                 resourceFieldRef:
                   resource: limits.memory

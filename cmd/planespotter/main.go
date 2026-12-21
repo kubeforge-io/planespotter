@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
@@ -93,6 +94,24 @@ func local(args []string) error {
 // serve runs in a pod. With --leader-elect, replicas share one set of
 // watches: the one holding the Lease ingests and answers, the others forward
 // to it.
+// memoryLimitEnv carries the container's memory limit in bytes; the chart
+// sets it from the pod's own limit.
+const memoryLimitEnv = "PLANESPOTTER_MEMORY_LIMIT"
+
+// runtimeLimit is the limit the Go runtime is given for a container limit:
+// a tenth under it. The runtime then collects harder as it gets close,
+// before the kernel, which also counts memory the runtime does not know of
+// (socket buffers, the page cache, the binary itself), ends the container.
+// Zero means no limit is set: there is none to follow, the value is not a
+// number of bytes, or GOMEMLIMIT says what the limit should be.
+func runtimeLimit(container, gomemlimit string) int64 {
+	n, err := strconv.ParseInt(container, 10, 64)
+	if err != nil || n <= 0 || gomemlimit != "" {
+		return 0
+	}
+	return n / 10 * 9
+}
+
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("listen", ":8080", "address to serve on")
@@ -104,6 +123,9 @@ func serve(args []string) error {
 	fs.Parse(args)
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if n := runtimeLimit(os.Getenv(memoryLimitEnv), os.Getenv("GOMEMLIMIT")); n > 0 {
+		debug.SetMemoryLimit(n)
+	}
 	cfg, err := kube.ConfigInCluster()
 	if *kubeconfig != "" {
 		cfg, _, err = kube.ConfigFromKubeconfig(*kubeconfig, "")

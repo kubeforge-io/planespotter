@@ -2,8 +2,8 @@ apiVersion: v2
 name: planespotter
 description: A read-only web UI for Crossplane
 type: application
-version: 0.2.1
-appVersion: "0.2.1"
+version: 0.4.3
+appVersion: "0.4.3"
 home: https://github.com/kubeforge-io/planespotter
 icon: https://raw.githubusercontent.com/kubeforge-io/planespotter/main/ui/public/favicon.svg
 sources:

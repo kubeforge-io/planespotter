@@ -655,3 +655,53 @@ func TestValuesNothingHasAreDropped(t *testing.T) {
 		t.Errorf("revisions after it came back = %v", got)
 	}
 }
+
+// A kind of provider config can be discovered while resources that use it
+// are already indexed, and are being read: by a request that got one from
+// Get, or a page of them from a query, and no longer holds the lock. Naming
+// their config again must not write to what those readers hold.
+func TestNamingAConfigAgainLeavesReadersAlone(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "s3.aws.upbound.io/buckets", Group: "s3.aws.upbound.io", Kind: "Bucket", Role: semantics.RoleManaged})
+	const n = 200
+	for i := 0; i < n; i++ {
+		ix.Put("s3.aws.upbound.io/buckets", &semantics.Obj{UID: fmt.Sprint("u", i), APIVersion: "s3.aws.upbound.io/v1beta1",
+			Kind: "Bucket", Role: semantics.RoleManaged, Name: fmt.Sprint("b", i), ProviderConfig: "default"})
+	}
+	before, _ := ix.Get("u0")
+	if before.Config != "?ProviderConfig/default" {
+		t.Fatalf("config %q before its kind is known", before.Config)
+	}
+	slot := before.Slot
+
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = len(before.Config) + int(before.Slot)
+			}
+		}
+	}()
+	ix.SetKind(Kind{ID: "aws.upbound.io/providerconfigs", Group: "aws.upbound.io", Kind: "ProviderConfig", Role: semantics.RoleProvider})
+	close(stop)
+	<-done
+
+	if before.Config != "?ProviderConfig/default" || before.Slot != slot {
+		t.Errorf("the object a reader held was changed under it: config %q, slot %d", before.Config, before.Slot)
+	}
+	after, ok := ix.Get("u0")
+	if !ok || after.Config != "ProviderConfig.aws.upbound.io/default" {
+		t.Fatalf("config %q after its kind is known", after.Config)
+	}
+	q, _ := query.Parse("config:ProviderConfig.aws.upbound.io/default")
+	if r := ix.Query(q, nil, 10); r.Total != n {
+		t.Errorf("%d of %d resources found by their config", r.Total, n)
+	}
+	if got := ix.Status().Objects; got != n {
+		t.Errorf("%d objects", got)
+	}
+}
