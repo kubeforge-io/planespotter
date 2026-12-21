@@ -390,3 +390,76 @@ func TestStringsOfDeletedObjectsAreForgotten(t *testing.T) {
 		t.Error("an object read after the sweep does not share its kind's name with one read before")
 	}
 }
+
+// A watch that ends as soon as it starts is paced like a failure, however it
+// ends: closed without a word, refused as expired, or with an ERROR event.
+// The first is resumed and the other two list the whole kind again, and none
+// of them may be done without a pause for as long as it goes on. A watch that
+// ends after it has lived a while is the API server's routine, and is
+// resumed at once.
+func TestWatchThatEndsAtOnceIsPaced(t *testing.T) {
+	const retry = 20 * time.Millisecond
+	follow := func(t *testing.T, watch http.HandlerFunc) (lists, watches *atomic.Int32) {
+		lists, watches = new(atomic.Int32), new(atomic.Int32)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch q := r.URL.Query(); {
+			case q.Get("sendInitialEvents") == "true":
+				http.Error(w, `{"message":"sendInitialEvents is not supported"}`, http.StatusBadRequest)
+			case q.Get("watch") == "true":
+				watches.Add(1)
+				watch(w, r)
+			default:
+				lists.Add(1)
+				fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[]}`)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ix := index.New()
+		g := New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Retry: retry})
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+		ix.SetKind(k)
+		g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+		wait(t, "the first watch", func() bool { return watches.Load() > 0 })
+		return lists, watches
+	}
+	for name, watch := range map[string]http.HandlerFunc{
+		"closed at once": func(w http.ResponseWriter, r *http.Request) {},
+		"expired": func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"message":"too old resource version"}`, http.StatusGone)
+		},
+		"error event": func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"type":"ERROR","object":{"code":410,"message":"too old resource version"}}`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lists, watches := follow(t, watch)
+			// Doubling from 20ms allows 5 attempts in 30 times that.
+			time.Sleep(30 * retry)
+			if l, w := lists.Load(), watches.Load(); l > 8 || w > 8 {
+				t.Errorf("%d lists and %d watches in %v: a watch that ends at once is taken up again without a pause", l, w, 30*retry)
+			}
+		})
+	}
+	t.Run("closed after a while", func(t *testing.T) {
+		const lives = 8 * retry
+		_, watches := follow(t, func(w http.ResponseWriter, r *http.Request) {
+			w.(http.Flusher).Flush()
+			select {
+			case <-time.After(lives):
+			case <-r.Context().Done():
+			}
+		})
+		// Ten lifetimes hold ten watches when each is resumed at once. A
+		// pause that grew with each would leave room for half of them.
+		time.Sleep(10 * lives)
+		if w := watches.Load(); w < 8 {
+			t.Errorf("%d watches in ten lifetimes of one: a watch the server closed in its own time is not resumed at once", w)
+		}
+	})
+}
