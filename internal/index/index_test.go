@@ -705,3 +705,104 @@ func TestNamingAConfigAgainLeavesReadersAlone(t *testing.T) {
 		t.Errorf("%d objects", got)
 	}
 }
+
+// What the index has handed out it never writes to again: a request reads an
+// object it got from Get, or from a page of a list, after the lock is gone.
+// This runs every way the index changes, in a random order, and compares
+// every object ever seen in it with what it was when first seen. A change that edits an object in place, where it should put a copy
+// in its place, fails here, and does not wait for a reader to race with it.
+func TestWhatIsIndexedIsNeverWrittenTo(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	ix := New()
+	kinds := []Kind{
+		{ID: "s3.aws.upbound.io/buckets", Group: "s3.aws.upbound.io", Kind: "Bucket", Role: semantics.RoleManaged},
+		{ID: "s3.aws.m.upbound.io/buckets", Group: "s3.aws.m.upbound.io", Kind: "Bucket", Namespaced: true, Role: semantics.RoleManaged},
+		{ID: "example.org/xshops", Group: "example.org", Kind: "XShop", Role: semantics.RoleComposite},
+	}
+	configs := []Kind{
+		{ID: "aws.upbound.io/providerconfigs", Group: "aws.upbound.io", Kind: "ProviderConfig", Role: semantics.RoleProvider},
+		{ID: "aws.m.upbound.io/providerconfigs", Group: "aws.m.upbound.io", Kind: "ProviderConfig", Namespaced: true, Role: semantics.RoleProvider},
+		{ID: "aws.m.upbound.io/clusterproviderconfigs", Group: "aws.m.upbound.io", Kind: "ClusterProviderConfig", Role: semantics.RoleProvider},
+	}
+	for _, k := range kinds {
+		ix.SetKind(k)
+	}
+	obj := func(k Kind, i int) *semantics.Obj {
+		o := &semantics.Obj{UID: fmt.Sprint(k.ID, "/", i), APIVersion: k.Group + "/v1", Kind: k.Kind, Role: k.Role,
+			Name: fmt.Sprint("n", i), ProviderConfig: "default", State: semantics.State(rnd.Intn(3)),
+			Labels: []semantics.KV{{K: "team", V: fmt.Sprint("t", rnd.Intn(4))}}}
+		if k.Namespaced {
+			o.Namespace = fmt.Sprint("ns", i%3)
+		}
+		if o.State == semantics.Unhealthy {
+			o.ErrorText, o.ErrorID = "create failed", "e1"
+		}
+		if k.Role == semantics.RoleComposite {
+			o.Refs = []semantics.Ref{{APIVersion: "s3.aws.upbound.io/v1", Kind: "Bucket", Name: fmt.Sprint("n", i)}}
+		}
+		return o
+	}
+
+	type seen struct {
+		o    *semantics.Obj
+		then semantics.Obj
+	}
+	var all []seen
+	known := map[*semantics.Obj]bool{}
+	checks := 0
+	check := func(step string) {
+		ix.Each(func(o *semantics.Obj) {
+			if !known[o] {
+				known[o] = true
+				c := *o
+				c.Labels, c.Refs = append([]semantics.KV(nil), o.Labels...), append([]semantics.Ref(nil), o.Refs...)
+				all = append(all, seen{o, c})
+			}
+		})
+		if checks++; checks%25 != 0 && step != "the last step" {
+			return // comparing everything ever seen is the slow part
+		}
+		for _, s := range all {
+			if !reflect.DeepEqual(*s.o, s.then) {
+				t.Fatalf("by %s, %s was written to in place:\n was %+v\n now %+v", step, s.o.UID, s.then, *s.o)
+			}
+		}
+	}
+
+	for step := 0; step < 1000; step++ {
+		k := kinds[rnd.Intn(len(kinds))]
+		switch op := rnd.Intn(100); {
+		case op < 60:
+			ix.Put(k.ID, obj(k, rnd.Intn(40)))
+			check("Put")
+		case op < 75:
+			ix.Delete(k.ID, fmt.Sprint(k.ID, "/", rnd.Intn(40)))
+			check("Delete")
+		case op < 85:
+			// A kind of provider config comes, or changes its scope.
+			c := configs[rnd.Intn(len(configs))]
+			c.Namespaced = c.Namespaced != (rnd.Intn(5) == 0)
+			ix.SetKind(c)
+			check("SetKind of a provider config")
+		case op < 90:
+			ix.SetKind(k)
+			ix.SetKindState(k.ID, KindFailed, "an error")
+			check("SetKind and SetKindState")
+		case op < 96:
+			ix.BeginSync(k.ID)
+			for i := 0; i < 40; i += 1 + rnd.Intn(3) {
+				ix.Put(k.ID, obj(k, i))
+			}
+			ix.EndSync(k.ID)
+			check("a full sync")
+		default:
+			ix.DropKind(k.ID)
+			ix.SetKind(k)
+			check("DropKind")
+		}
+	}
+	check("the last step")
+	if len(all) < 1000 {
+		t.Errorf("only %d objects were ever indexed: the steps do not exercise the index", len(all))
+	}
+}

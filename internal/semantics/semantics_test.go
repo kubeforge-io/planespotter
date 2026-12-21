@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -265,5 +266,64 @@ func TestInternedNamesWhatProjectShares(t *testing.T) {
 		if in.Len() != 0 {
 			t.Errorf("%s: %d strings are kept that nothing has", role, in.Len())
 		}
+	}
+}
+
+// ownStrings are the string fields an object does not share with others:
+// what is its own (a name, a UID, a message), and what it is handed rather
+// than given by an Interner (the kind's ID, its role, its provider).
+var ownStrings = map[string]bool{
+	"Obj.UID": true, "Obj.KindID": true, "Obj.Role": true, "Obj.Name": true, "Obj.ResourceVersion": true,
+	"Obj.Owner": true, "Obj.ExternalName": true, "Obj.Config": true, "Obj.Summary": true, "Obj.Provider": true,
+	"Cond.Message": true, "Ref.Name": true, "Core.Reason": true, "Owner.UID": true,
+}
+
+// fillStrings gives every string under v a value of its own and reports it
+// with the field it is in, as Type.Field. Pointers are set and slices get
+// one element, so that no field is left out for being empty.
+func fillStrings(v reflect.Value, field string, n *int, found func(field, value string)) {
+	switch v.Kind() {
+	case reflect.String:
+		*n++
+		s := fmt.Sprint(field, "#", *n)
+		v.SetString(s)
+		found(field, s)
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillStrings(v.Elem(), field, n, found)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillStrings(v.Index(0), field, n, found)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			fillStrings(v.Field(i), v.Type().Name()+"."+v.Type().Field(i).Name, n, found)
+		}
+	}
+}
+
+// Every string field of an object is either its own or named by Interned.
+// A field added to Obj, Core or what they hold fails this until it is put
+// in one place or the other, so Interned cannot fall behind Project unseen:
+// a shared string it does not name is forgotten by a sweep while in use.
+func TestEveryStringIsOwnOrInterned(t *testing.T) {
+	var o Obj
+	want := map[string]string{}
+	n := 0
+	fillStrings(reflect.ValueOf(&o).Elem(), "", &n, func(field, value string) {
+		if !ownStrings[field] {
+			want[value] = field
+		}
+	})
+	if len(want) < 30 {
+		t.Fatalf("only %d shared strings found: the walk does not reach the fields", len(want))
+	}
+	o.Interned(func(s string) {
+		if _, ok := want[s]; !ok && s != "" {
+			t.Errorf("Interned names %q, which is listed as the object's own", s)
+		}
+		delete(want, s)
+	})
+	for _, field := range want {
+		t.Errorf("%s is neither named by Interned nor listed as the object's own", field)
 	}
 }

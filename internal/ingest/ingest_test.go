@@ -283,9 +283,11 @@ func TestOutageBacksOffAndRecovers(t *testing.T) {
 	}
 }
 
-// A kind that is stopped while its first sync is in flight gives its
-// first-sync slot back: with the slots gone, no kind would sync again.
-func TestStoppedKindReleasesItsSlot(t *testing.T) {
+// A kind that is stopped has no follower any more by the time stop returns,
+// in whatever state it was: here in a first sync that never completes. So
+// its slot is back, where with the slots gone no kind would sync again, and
+// nothing of it can be written into a kind started under the same name.
+func TestStoppedKindIsGoneWhenStopReturns(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -299,11 +301,44 @@ func TestStoppedKindReleasesItsSlot(t *testing.T) {
 	g := New(c, index.New(), slog.New(slog.NewTextHandler(io.Discard, nil)), Options{SyncConcurrency: 1})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	const name = "buckets.aws.example.org"
 	k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
-	g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+	returned := func(w *worker) bool {
+		select {
+		case <-w.done:
+			return true
+		default:
+			return false
+		}
+	}
+	worker := func() *worker {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return g.workers[name]
+	}
+
+	g.start(ctx, name, k, "/apis/aws.example.org/v1/buckets", "", "")
 	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
-	g.stop("buckets.aws.example.org")
-	wait(t, "the slot to be given back", func() bool { return len(g.slots) == 0 })
+	first := worker()
+	g.stop(name)
+	if !returned(first) || len(g.slots) != 0 {
+		t.Fatalf("stop returned while the follower was still there: returned %v, %d slots taken", returned(first), len(g.slots))
+	}
+
+	// The same holds for a kind that is started again because it changed.
+	g.start(ctx, name, k, "/apis/aws.example.org/v1/buckets", "", "")
+	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
+	second := worker()
+	k.Version = "v2"
+	g.start(ctx, name, k, "/apis/aws.example.org/v2/buckets", "", "")
+	if !returned(second) {
+		t.Error("the kind was started again while its previous follower was still there")
+	}
+	wait(t, "the new follower to take the slot", func() bool { return len(g.slots) == 1 })
+	g.stop(name)
+	if len(g.slots) != 0 {
+		t.Errorf("%d slots taken with no kind left", len(g.slots))
+	}
 }
 
 // A list that breaks part-way, as one cut off by a proxy or by an API server

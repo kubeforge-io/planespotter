@@ -51,6 +51,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    needs: version
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -64,7 +65,12 @@ jobs:
       - uses: azure/setup-helm@v5
       - run: make build
       - run: make test
+      # With the version, this also checks that the README and Chart.yaml
+      # name the release being made: a tag on a commit that still installs
+      # the previous one stops here, before anything is published.
       - run: make chart-test
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
 
   image:
     runs-on: ubuntu-latest

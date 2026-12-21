@@ -27,6 +27,9 @@ type item interface {
 
 // sink receives one resource's objects.
 type sink[T any] interface {
+	// prepare is called before a full sync, and before the follower waits
+	// for its turn to sync: for what may take a while and needs no turn.
+	prepare()
 	// begin starts a full sync: everything current is about to be sent.
 	begin()
 	upsert(obj *T)
@@ -52,6 +55,9 @@ type follower[T any, P interface {
 	// them learns that streaming lists are not supported, none tries again.
 	streaming *atomic.Bool
 	sink      sink[T]
+	// slots, if set, limits how many followers sync at once: sync takes
+	// one for as long as it runs, and nothing else takes or gives one.
+	slots chan struct{}
 	// retry is the first delay after a failure; it doubles from there.
 	// Zero means one second.
 	retry time.Duration
@@ -176,6 +182,17 @@ func (f *follower[T, P]) run(ctx context.Context) {
 // the initial state is complete, then handed back to run through the returned
 // resourceVersion.
 func (f *follower[T, P]) sync(ctx context.Context) (string, error) {
+	f.sink.prepare()
+	if f.slots != nil {
+		select {
+		case f.slots <- struct{}{}:
+			// Given back however sync ends: complete, failed, or
+			// abandoned because the follower was stopped.
+			defer func() { <-f.slots }()
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	f.sink.begin()
 	if f.streaming.Load() {
 		rv, err := f.watch(ctx, "", true)
