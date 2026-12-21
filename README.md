@@ -35,7 +35,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 
 It follows the cluster live and reads Crossplane's v1 and v2 shapes. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit should cover 150,000 resources.
 
-**Status.** Planespotter is young: 0.x, first released in December 2026, with one maintainer. It runs in production on a control plane of 30,000 managed resources and 6,000 composites. Beyond that size the numbers come from synthetic load, not from a real cluster. CI installs every change into a cluster with the current stable Crossplane; the v1 shapes are covered by tests, not by an install. Much of the code was written with an AI assistant and reviewed by the maintainer.
+**Status.** Planespotter is young: 0.x, first released in December 2026, with one maintainer. It runs in production on a control plane with tens of thousands of resources. The larger numbers here come from synthetic load, not from a real cluster. CI installs every change into a cluster with the current stable Crossplane; the v1 shapes are covered by tests, not by an install. Much of the code was written with an AI assistant and reviewed by the maintainer.
 
 ## A look
 
