@@ -15,7 +15,6 @@ export function useLive<T>(load: (signal: AbortSignal) => Promise<T>, deps: unkn
       })
       .catch((e) => e.name !== "AbortError" && setError(e.message));
     return () => ctl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rev, ...deps]);
   return { data, error };
 }

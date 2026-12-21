@@ -65,7 +65,6 @@ header nav a.on { color: var(--text); border-bottom-color: var(--accent); font-w
 /* Pages use the width of the window: nothing is held to a column. */
 .page { padding: 16px 20px 40px; }
 .page > .search { padding: 0; margin: 0 0 12px; }
-.pagehead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
 h3 { font-size: 14px; font-weight: 650; }
 .sechead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }

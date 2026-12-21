@@ -12,7 +12,7 @@ const GROUPS: { kind: string; title: string; hint: string }[] = [
 
 // An image reference is a repository and a version, and they are read
 // separately: the version is what changes and what gets compared.
-export function splitImage(image: string): [string, string] {
+function splitImage(image: string): [string, string] {
   const at = image.indexOf("@");
   if (at >= 0) return [image.slice(0, at), image.slice(at + 1, at + 20) + "…"];
   const colon = image.lastIndexOf(":");

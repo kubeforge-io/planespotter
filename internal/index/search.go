@@ -161,7 +161,7 @@ func (or Order) key(o *semantics.Obj) sortKey {
 	case "namespace":
 		return sortKey{s: o.Namespace}
 	case "kind":
-		return sortKey{s: o.Kind + "." + apiGroup(o.APIVersion)}
+		return sortKey{s: o.Kind + "." + semantics.Group(o.APIVersion)}
 	case "synced":
 		return cond(o.Cond("Synced"))
 	case "ready":
@@ -527,9 +527,6 @@ func (ix *Index) Count(q query.Query) (total, unready int) {
 	st := ix.Query(q, nil, 0)
 	return st.Total, st.Facets["state"]["unhealthy"] + st.Facets["state"]["unknown"]
 }
-
-// NotReady is the filter for what Count counts as unready.
-const NotReady = "state:unhealthy state:unknown"
 
 // Find resolves a reference made by from, the way a tree does.
 func (ix *Index) Find(from *semantics.Obj, r semantics.Ref) (*semantics.Obj, bool) {

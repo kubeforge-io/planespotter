@@ -8,11 +8,11 @@ Open an [issue](https://github.com/kubeforge-io/planespotter/issues/new/choose).
 
 ## Building and testing
 
-You need Go and Node; versions are in `go.mod` and `ui/package.json`. `helm` is needed for the chart checks and Docker for the image.
+You need Go and Node; versions are in `go.mod` and the `Dockerfile`. `helm` is needed for the chart checks and Docker for the image.
 
 ```sh
 make build        # UI and binary, into bin/planespotter
-make test         # read-only lint, gofmt, go vet, go test -race
+make test         # read-only lint, gofmt, go vet, go test -race; builds and tests hack too
 make chart-test   # helm lint and the chart's RBAC checks
 make e2e          # the UI in a browser, against a fake API server
 make screenshots  # the README's pictures, taken again; run it when a page they show changes

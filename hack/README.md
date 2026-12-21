@@ -9,7 +9,7 @@ Everything here exists to measure design decisions or to check the product. None
 | `internal/project/` | Prototype of the per-object projection, used to measure what it costs. |
 | `bench/` | One subcommand per experiment, plus `run.sh` to run them all. |
 | `bench/layout/` | Node script that times graph layout engines. |
-| `lint-readonly.sh` | Fails if product code could write to the cluster. Part of `make test`. |
+| `lint-readonly.sh` | Fails if product code could write to the cluster. Part of `make test`, which also vets and tests this module. |
 | `chart-test.sh` | Checks what the chart's RBAC renders. Part of `make chart-test`. |
 | `smoke.sh` | Checks an installed Planespotter. CI and the release workflow run it against kind. |
 
@@ -71,6 +71,6 @@ This takes about 30 minutes and needs roughly 13 GiB of free memory, almost all 
 ## Limits of the harness
 
 - **No controllers.** Nothing reconciles, so composite conditions do not follow their children during churn, and there are no Kubernetes Events.
-- **No real Crossplane kinds.** Compositions, packages, Operations and Usages are not generated yet. They are few in number and do not move the scale results, but M2 needs them as fixtures.
+- **No real Crossplane kinds.** Compositions, packages, Operations and Usages are not generated yet. They are few in number and do not move the scale results, but they are missing as fixtures.
 - **One machine.** The API server, etcd, loadgen and the ingester share its cores. Latency under churn includes that contention.
 - **Synthetic payloads.** Field names and sizes follow upjet resources, but values are random strings, which compress and intern worse than real ones.

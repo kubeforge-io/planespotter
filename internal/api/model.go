@@ -105,7 +105,7 @@ func apis(ix *index.Index, w http.ResponseWriter, _ *http.Request) {
 			a.Claims = countOf(ix, "kind", c.ClaimKind, "group", c.Group)
 		}
 		for _, comp := range comps {
-			if f := comp.Core.For; f != nil && f.Kind == c.XRKind && group(f.APIVersion) == c.Group {
+			if f := comp.Core.For; f != nil && f.Kind == c.XRKind && semantics.Group(f.APIVersion) == c.Group {
 				a.Compositions = append(a.Compositions, toRow(comp))
 			}
 		}

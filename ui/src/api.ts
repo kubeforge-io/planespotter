@@ -84,7 +84,7 @@ export interface ObjectDetail extends Row {
   observedGeneration?: number;
 }
 
-export type NodeState = Row["state"] | "missing" | "untracked";
+type NodeState = Row["state"] | "missing" | "untracked";
 
 export interface TreeNode extends Omit<Row, "state"> {
   state: NodeState;
@@ -131,14 +131,14 @@ export interface ErrorCluster {
 export const getErrors = (signal?: AbortSignal) =>
   get<{ clusters: ErrorCluster[]; total: number }>("/api/v1/errors", signal);
 
-export interface Relation {
+interface Relation {
   label: string;
   object?: Row;
   text?: string;
   note?: string;
 }
 
-export interface ListLink {
+interface ListLink {
   label: string;
   query: string;
   total: number;

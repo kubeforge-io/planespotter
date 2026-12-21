@@ -42,7 +42,9 @@ var onPurpose = map[string]State{
 	"SchedulePaused":          Unknown,
 }
 
-func apiGroup(apiVersion string) string {
+// Group is the API group of an apiVersion: "s3.aws.upbound.io" for
+// "s3.aws.upbound.io/v1beta1", and "" for the core group's "v1".
+func Group(apiVersion string) string {
 	g, _, ok := strings.Cut(apiVersion, "/")
 	if !ok {
 		return ""
@@ -58,7 +60,7 @@ func gates(o *Obj) []string {
 	default:
 		return gatesWorkload
 	}
-	switch apiGroup(o.APIVersion) {
+	switch Group(o.APIVersion) {
 	case "pkg.crossplane.io":
 		switch {
 		case strings.HasSuffix(o.Kind, "Revision"):
@@ -130,7 +132,7 @@ func Category(o *Obj) string {
 	if o.Role != RoleCore {
 		return o.Role
 	}
-	switch apiGroup(o.APIVersion) {
+	switch Group(o.APIVersion) {
 	case "pkg.crossplane.io":
 		return CategoryPackage
 	case "apiextensions.crossplane.io":

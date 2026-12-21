@@ -6,7 +6,7 @@ import { useLive } from "./useLive";
 
 // ErrorTable is one row per distinct failure. The message gets the width;
 // the count leads because it says where to start.
-export function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
+function ErrorTable({ clusters }: { clusters: ErrorCluster[] }) {
   return (
     <Table cols={[150, "3fr", "1fr"]}>
       <thead>

@@ -8,6 +8,7 @@ package query
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,12 +29,12 @@ type Query struct {
 	Terms []Term `json:"terms"`
 }
 
-// Keys are the filter keys the grammar accepts.
 // KindInGroup is the key a kind: term takes when its value names the group
 // too, as in kind:Bucket.s3.aws.upbound.io, the way kubectl spells it. A
 // kind's own name has no dot, so the two spellings cannot be confused.
 const KindInGroup = "kind.group"
 
+// Keys are the filter keys the grammar accepts.
 var Keys = []string{"kind", "group", "ns", "name", "state", "ready", "synced", "category", "role", "error", "composition", "revision", "providerconfig", "config", "provider", "label", "text", "since", "age"}
 
 // Aliases are other spellings of a key. A column is headed Namespace, so
@@ -117,21 +118,12 @@ func (sp Span) holds(at int64) bool {
 	return ago <= sp.D
 }
 
-func oneOf(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 // Canonical returns the key a spelling stands for, and whether it is one.
 func Canonical(k string) (string, bool) {
 	if a, ok := Aliases[k]; ok {
 		k = a
 	}
-	return k, oneOf(Keys, k)
+	return k, slices.Contains(Keys, k)
 }
 
 // Parse reads a filter string. The empty string matches everything.
@@ -160,7 +152,7 @@ func Parse(s string) (Query, error) {
 		}
 		switch t.Key {
 		case "state":
-			if !oneOf(States, t.Value) {
+			if !slices.Contains(States, t.Value) {
 				return q, fmt.Errorf("state is one of %s; got %q", strings.Join(States, ", "), t.Value)
 			}
 		case "since", "age":
@@ -168,7 +160,7 @@ func Parse(s string) (Query, error) {
 				return q, fmt.Errorf("%s:%s: %v", t.Key, t.Value, err)
 			}
 		case "category":
-			if !oneOf(Categories, t.Value) {
+			if !slices.Contains(Categories, t.Value) {
 				return q, fmt.Errorf("category is one of %s; got %q", strings.Join(Categories, ", "), t.Value)
 			}
 		case "ready", "synced":
@@ -191,7 +183,7 @@ func Parse(s string) (Query, error) {
 func (q Query) Without(keys ...string) (Query, bool) {
 	var out Query
 	for _, t := range q.Terms {
-		if !oneOf(keys, t.Key) {
+		if !slices.Contains(keys, t.Key) {
 			out.Terms = append(out.Terms, t)
 		}
 	}
@@ -217,7 +209,9 @@ func (q Query) String() string {
 	return strings.Join(parts, " ")
 }
 
-// Matcher is a query compiled for repeated matching.
+// Matcher is a query compiled for repeated matching, one object at a time.
+// The index answers from bitsets instead; this is the plain reading of the
+// grammar that its tests compare it against.
 type Matcher struct {
 	// any[key] holds the positive values of one key; an object must match
 	// one of them. none holds negated terms; an object must match none.
@@ -288,11 +282,7 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 	case KindInGroup:
 		return strings.ToLower(KindWithGroup(o)), true
 	case "group":
-		g, _, found := strings.Cut(o.APIVersion, "/")
-		if !found {
-			g = ""
-		}
-		return g, true
+		return semantics.Group(o.APIVersion), true
 	case "ns":
 		return o.Namespace, true
 	case "state":
@@ -335,8 +325,8 @@ func IndexedValue(key, value string) string {
 // name alone is not enough: Bucket.s3.aws.upbound.io. A kind of the core
 // group is its name alone.
 func KindWithGroup(o *semantics.Obj) string {
-	g, _, found := strings.Cut(o.APIVersion, "/")
-	if !found || g == "" {
+	g := semantics.Group(o.APIVersion)
+	if g == "" {
 		return o.Kind
 	}
 	return o.Kind + "." + g
