@@ -233,7 +233,7 @@ func missingReferences(ix *index.Index) []missing {
 	// Provider configs: either no config of that name exists, or the
 	// cluster has no such kind of config at all.
 	managed := terms("role", semantics.RoleManaged)
-	res := ix.Query(managed, nil, 0)
+	res := ix.Facets(managed, "providerconfig")
 	for id, n := range res.Facets["providerconfig"] {
 		name := id[strings.LastIndex(id, "/")+1:]
 		m := missing{What: "Provider config", Name: name, Count: n, Unready: res.Unready["providerconfig"][id], By: "managed resources",
@@ -255,16 +255,16 @@ func missingReferences(ix *index.Index) []missing {
 	}
 
 	// Compositions and their revisions, as composites and claims name them.
+	named := ix.Facets(query.Query{}, "composition", "revision")
 	for _, ref := range []struct{ key, kind, what string }{
 		{"composition", "Composition", "Composition"}, {"revision", "CompositionRevision", "Composition revision"},
 	} {
 		if !cat.core[ref.kind] {
 			continue
 		}
-		res := ix.Query(query.Query{}, nil, 0)
-		for name, n := range res.Facets[ref.key] {
+		for name, n := range named.Facets[ref.key] {
 			if !exists[ref.kind+"/"+name] {
-				out = append(out, missing{What: ref.what, Name: name, Count: n, Unready: res.Unready[ref.key][name], By: "composites",
+				out = append(out, missing{What: ref.what, Name: name, Count: n, Unready: named.Unready[ref.key][name], By: "composites",
 					Query: terms(ref.key, name).String()})
 			}
 		}

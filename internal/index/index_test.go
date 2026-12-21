@@ -598,3 +598,60 @@ func TestChangesByTheHour(t *testing.T) {
 		t.Errorf("healthy = %v, want one now, one an hour ago and one at the far edge", healthy)
 	}
 }
+
+// Count, Select and Facets are the list's own answers without the parts
+// that were not asked for: they have to agree with it.
+func TestCountSelectAndFacetsAgreeWithQuery(t *testing.T) {
+	ix := New()
+	fill(ix, 250)
+	for _, s := range []string{"", "ns:team-1", "kind:bucket ns:team-0 ns:team-2", "b-01", "-ns:team-1 b-1", "ns:nope"} {
+		q, err := query.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := ix.Query(q, nil, 40)
+		total, unready := ix.Count(q)
+		if want := full.Facets["state"]["unhealthy"] + full.Facets["state"]["unknown"]; total != full.Total || unready != want {
+			t.Errorf("%q: count = %d, %d unready; the list says %d, %d", s, total, unready, full.Total, want)
+		}
+		if got := ix.Select(q, 40); !reflect.DeepEqual(got, full.Rows) {
+			t.Errorf("%q: select returns %d rows that are not the list's %d", s, len(got), len(full.Rows))
+		}
+		f := ix.Facets(q, "namespace")
+		if f.Total != full.Total || !reflect.DeepEqual(f.Facets["namespace"], full.Facets["namespace"]) || !reflect.DeepEqual(f.Unready["namespace"], full.Unready["namespace"]) {
+			t.Errorf("%q: facets = %v, the list says %v", s, f.Facets, full.Facets["namespace"])
+		}
+		if len(f.Facets) != 1 {
+			t.Errorf("%q: asked for one facet, got %d", s, len(f.Facets))
+		}
+	}
+}
+
+// A value nothing has any more is forgotten: an object that fails a
+// thousand different ways in turn leaves one failure behind, not a
+// thousand sets that every count has to walk.
+func TestValuesNothingHasAreDropped(t *testing.T) {
+	ix := New()
+	ix.SetKind(Kind{ID: "k", Kind: "K"})
+	for i := 0; i < 1000; i++ {
+		ix.Put("k", &semantics.Obj{UID: "u", Kind: "K", Name: "n", State: semantics.Unhealthy,
+			ErrorID: fmt.Sprint("e", i), Revision: fmt.Sprint("r", i)})
+	}
+	if e, r := len(ix.fields["error"]), len(ix.fields["revision"]); e != 1 || r != 1 {
+		t.Errorf("after 1000 updates of one object: %d errors and %d revisions kept, want 1 and 1", e, r)
+	}
+	if got := ix.Query(query.Query{}, nil, 0).Facets["revision"]; !reflect.DeepEqual(got, map[string]int{"r999": 1}) {
+		t.Errorf("revisions = %v", got)
+	}
+	ix.Delete("k", "u")
+	for field, values := range ix.fields {
+		if len(values) != 0 {
+			t.Errorf("empty index still holds %d values of %s", len(values), field)
+		}
+	}
+	// And a value that comes back is counted again.
+	ix.Put("k", &semantics.Obj{UID: "u", Kind: "K", Name: "n", Revision: "r1"})
+	if got := ix.Query(query.Query{}, nil, 0).Facets["revision"]; !reflect.DeepEqual(got, map[string]int{"r1": 1}) {
+		t.Errorf("revisions after it came back = %v", got)
+	}
+}

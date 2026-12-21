@@ -38,6 +38,16 @@ var facetField = map[string]string{"state": "state", "category": "category", "ki
 var facetKeys = map[string][]string{"state": {"state"}, "category": {"category", "kind", query.KindInGroup}, "kind": {"category", "kind", query.KindInGroup},
 	"namespace": {"ns"}, "provider": {"provider"}, "providerconfig": {"providerconfig", "config"}, "composition": {"composition"}, "revision": {"revision"}}
 
+// valueSet is the objects that have one value of a field, and how many they
+// are. The count is what says a value is no longer in use: its set is then
+// dropped, so values that come and go (the name of a failure, a composition
+// revision, a namespace) do not pile up for as long as the process runs, each
+// with a bitset the length of the index that every facet count walks.
+type valueSet struct {
+	bits bitset
+	n    int
+}
+
 // enter and leave keep the slot table, the bitsets and the error clusters in
 // step with one object. Callers hold mu for writing.
 func (ix *Index) enter(o *semantics.Obj) {
@@ -52,15 +62,16 @@ func (ix *Index) enter(o *semantics.Obj) {
 	ix.eachValue(o, func(field, value string) {
 		m := ix.fields[field]
 		if m == nil {
-			m = map[string]*bitset{}
+			m = map[string]*valueSet{}
 			ix.fields[field] = m
 		}
 		b := m[value]
 		if b == nil {
-			b = &bitset{}
+			b = &valueSet{}
 			m[value] = b
 		}
-		b.set(o.Slot)
+		b.bits.set(o.Slot)
+		b.n++
 	})
 	if o.ErrorID != "" {
 		c := ix.errors[o.ErrorID]
@@ -77,7 +88,10 @@ func (ix *Index) leave(o *semantics.Obj) {
 	ix.live.clear(o.Slot)
 	ix.eachValue(o, func(field, value string) {
 		if b := ix.fields[field][value]; b != nil {
-			b.clear(o.Slot)
+			b.bits.clear(o.Slot)
+			if b.n--; b.n <= 0 {
+				delete(ix.fields[field], value)
+			}
 		}
 	})
 	ix.slots[o.Slot] = nil
@@ -224,15 +238,29 @@ func (ix *Index) QueryOrdered(q query.Query, order Order, after *Cursor, limit i
 	defer ix.mu.RUnlock()
 
 	set := ix.match(q)
+	res := Result{Total: set.count()}
+	res.Facets, res.Unready = ix.facets(q, set, FacetFields)
+	return ix.page(set, res, order, after, limit)
+}
 
-	res := Result{Total: set.count(), Facets: map[string]map[string]int{}, Unready: map[string]map[string]int{}}
-	var notReady bitset
+// notReady is everything unhealthy or not ready yet. Callers hold mu.
+func (ix *Index) notReady() bitset {
+	var out bitset
 	for _, st := range []string{"unhealthy", "unknown"} {
 		if b := ix.fields["state"][st]; b != nil {
-			notReady.or(*b)
+			out.or(b.bits)
 		}
 	}
-	for _, f := range FacetFields {
+	return out
+}
+
+// facets counts the values of the given fields among what q selects, set
+// being that selection, and how many of each are not ready. This is the
+// costly part of a list: it walks every value a field has. Callers hold mu.
+func (ix *Index) facets(q query.Query, set bitset, fields []string) (facets, unreadies map[string]map[string]int) {
+	facets, unreadies = map[string]map[string]int{}, map[string]map[string]int{}
+	notReady := ix.notReady()
+	for _, f := range fields {
 		// A facet counts what choosing each of its values would give, so it
 		// leaves its own key out of the filter: with one namespace chosen
 		// the others are still there to add or to switch to.
@@ -247,15 +275,21 @@ func (ix *Index) QueryOrdered(q query.Query, order Order, after *Cursor, limit i
 			if v == "" {
 				continue
 			}
-			if n := base.countAnd(*b); n > 0 {
+			if n := base.countAnd(b.bits); n > 0 {
 				counts[v] = n
-				if u := bad.countAnd(*b); u > 0 && f != "state" {
+				if u := bad.countAnd(b.bits); u > 0 && f != "state" {
 					unready[v] = u
 				}
 			}
 		}
-		res.Facets[f], res.Unready[f] = counts, unready
+		facets[f], unreadies[f] = counts, unready
 	}
+	return facets, unreadies
+}
+
+// page fills in the rows of a result: up to limit of set, in order, after
+// the cursor. Callers hold mu.
+func (ix *Index) page(set bitset, res Result, order Order, after *Cursor, limit int) Result {
 	if res.Total == 0 || limit <= 0 {
 		return res
 	}
@@ -332,11 +366,11 @@ func (ix *Index) match(q query.Query) bitset {
 	var keys []string
 	var scanned []query.Term // negated terms that need the object
 	for _, t := range q.Terms {
-		_, indexed := query.Indexed(&semantics.Obj{}, t.Key)
+		indexed := query.IsIndexed(t.Key)
 		switch {
 		case t.Not && indexed:
 			if b := ix.fields[t.Key][query.IndexedValue(t.Key, t.Value)]; b != nil {
-				set.andNot(*b)
+				set.andNot(b.bits)
 			}
 		case t.Not:
 			scanned = append(scanned, t)
@@ -349,14 +383,14 @@ func (ix *Index) match(q query.Query) bitset {
 	}
 	var scanKeys []string
 	for _, k := range keys {
-		if _, indexed := query.Indexed(&semantics.Obj{}, k); !indexed {
+		if !query.IsIndexed(k) {
 			scanKeys = append(scanKeys, k)
 			continue
 		}
 		var union bitset
 		for _, v := range anyOf[k] {
 			if b := ix.fields[k][query.IndexedValue(k, v)]; b != nil {
-				union.or(*b)
+				union.or(b.bits)
 			}
 		}
 		set.and(union)
@@ -407,13 +441,13 @@ func (ix *Index) Values(q query.Query, key, part string, limit int) []Value {
 	if key == "kind" {
 		field = facetKind
 	}
-	switch _, indexed := query.Indexed(&semantics.Obj{}, key); {
+	switch indexed := query.IsIndexed(key); {
 	case indexed:
 		for v, b := range ix.fields[field] {
 			if v == "" || !strings.Contains(strings.ToLower(v), part) {
 				continue
 			}
-			if n := set.countAnd(*b); n > 0 {
+			if n := set.countAnd(b.bits); n > 0 {
 				counts[v] = n
 			}
 		}
@@ -522,10 +556,25 @@ func (ix *Index) Revision() uint64 { return ix.rev.Load() }
 
 // Count returns how many objects match, and how many of those are not
 // ready: unhealthy, or not ready yet. What is inactive or being deleted is
-// neither.
+// neither. It is two bit counts and no facets, which is what makes it cheap
+// enough to ask for once per line of a page.
 func (ix *Index) Count(q query.Query) (total, unready int) {
-	st := ix.Query(q, nil, 0)
-	return st.Total, st.Facets["state"]["unhealthy"] + st.Facets["state"]["unknown"]
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	set := ix.match(q)
+	return set.count(), set.countAnd(ix.notReady())
+}
+
+// Facets counts the values of the named fields, which are among
+// FacetFields, for what q selects, with the total. It is Query for a caller
+// that wants those counts and no rows.
+func (ix *Index) Facets(q query.Query, fields ...string) Result {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	set := ix.match(q)
+	res := Result{Total: set.count()}
+	res.Facets, res.Unready = ix.facets(q, set, fields)
+	return res
 }
 
 // Find resolves a reference made by from, the way a tree does.
@@ -536,9 +585,13 @@ func (ix *Index) Find(from *semantics.Obj, r semantics.Ref) (*semantics.Obj, boo
 	return o, o != nil
 }
 
-// Select returns up to limit matching objects, in list order.
+// Select returns up to limit matching objects, in list order, and counts
+// nothing.
 func (ix *Index) Select(q query.Query, limit int) []*semantics.Obj {
-	return ix.Query(q, nil, limit).Rows
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	set := ix.match(q)
+	return ix.page(set, Result{Total: set.count()}, Order{}, nil, limit).Rows
 }
 
 // KindByID returns one catalog entry.

@@ -48,6 +48,16 @@ type relator struct {
 	o    *semantics.Obj
 	rels []relation
 	lnks []link
+	// cat is the catalog, made the first time something is not found.
+	cat *catalog
+}
+
+func (r *relator) catalog() catalog {
+	if r.cat == nil {
+		c := catalogOf(r.ix)
+		r.cat = &c
+	}
+	return *r.cat
 }
 
 // catalog is what can be said about something that was looked for and not
@@ -132,7 +142,7 @@ func (r *relator) ref(label, name, note string, kinds ...string) {
 		r.object(label, o, note)
 		return
 	}
-	cat, known := catalogOf(r.ix), false
+	cat, known := r.catalog(), false
 	for _, k := range kinds {
 		known = known || cat.core[k]
 	}
@@ -218,7 +228,7 @@ func (r *relator) providerConfig() {
 			return
 		}
 	}
-	r.text("Provider config", o.ProviderConfig, absent(catalogOf(r.ix).config(o.Config)))
+	r.text("Provider config", o.ProviderConfig, absent(r.catalog().config(o.Config)))
 }
 
 func (r *relator) coreRelations() {
@@ -323,7 +333,7 @@ func (r *relator) currentRevision(composition string) *semantics.Obj {
 // have not, and how each group is doing.
 func (r *relator) revisionsInUse(composition string) {
 	q := terms("role", semantics.RoleComposite, "composition", composition)
-	res := r.ix.Query(q, nil, 0)
+	res := r.ix.Facets(q, "revision")
 	cur := r.currentRevision(composition)
 	names := make([]string, 0, len(res.Facets["revision"]))
 	for name := range res.Facets["revision"] {

@@ -313,6 +313,15 @@ func Indexed(o *semantics.Obj, key string) (value string, ok bool) {
 	return "", false
 }
 
+// IsIndexed reports whether a key has exactly one value per object, so
+// that Indexed answers for it.
+func IsIndexed(key string) bool {
+	_, ok := Indexed(&noObj, key)
+	return ok
+}
+
+var noObj semantics.Obj
+
 // IndexedValue puts a filter value in the form Indexed returns.
 func IndexedValue(key, value string) string {
 	if key == "kind" || key == KindInGroup {
