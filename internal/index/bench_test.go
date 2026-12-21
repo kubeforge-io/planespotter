@@ -37,4 +37,11 @@ func BenchmarkQuery(b *testing.B) {
 			}
 		})
 	}
+	// What a page asks once per line: how many, and how many not ready.
+	q, _ := query.Parse("kind:Kind7 ns:team-03")
+	b.Run("count", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			ix.Count(q)
+		}
+	})
 }

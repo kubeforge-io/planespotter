@@ -63,11 +63,12 @@ type Index struct {
 	parents map[objKey]string
 
 	// slots gives every object a small number, so sets of objects are
-	// bitsets. fields holds, per filter key and value, the objects with it.
+	// bitsets. fields holds, per filter key and value, the objects with it,
+	// for as long as there are any.
 	slots   []*semantics.Obj
 	free    []uint32
 	live    bitset
-	fields  map[string]map[string]*bitset
+	fields  map[string]map[string]*valueSet
 	errors  map[string]*errorCluster
 	rev     atomic.Uint64
 	ordered *btree.BTreeG[*semantics.Obj]
@@ -169,7 +170,7 @@ func New() *Index {
 		byUID:   map[string]*semantics.Obj{},
 		byKey:   map[objKey]*semantics.Obj{},
 		parents: map[objKey]string{},
-		fields:  map[string]map[string]*bitset{},
+		fields:  map[string]map[string]*valueSet{},
 		errors:  map[string]*errorCluster{},
 		ordered: btree.NewG(32, less),
 		started: time.Now(),
