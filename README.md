@@ -65,7 +65,7 @@ Crossplane must already be installed. The chart binds to Crossplane's `crossplan
 ### Helm
 
 ```sh
-helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.4.2 \
+helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.4.3 \
   -n planespotter --create-namespace
 kubectl -n planespotter port-forward svc/planespotter 8080:80
 ```
