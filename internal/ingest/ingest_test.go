@@ -281,3 +281,26 @@ func TestOutageBacksOffAndRecovers(t *testing.T) {
 		t.Error("what was known before the outage is gone")
 	}
 }
+
+// A kind that is stopped while its first sync is in flight gives its
+// first-sync slot back: with the slots gone, no kind would sync again.
+func TestStoppedKindReleasesItsSlot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // a list that never completes
+	}))
+	defer srv.Close()
+	c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := New(c, index.New(), slog.New(slog.NewTextHandler(io.Discard, nil)), Options{SyncConcurrency: 1})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+	g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
+	g.stop("buckets.aws.example.org")
+	wait(t, "the slot to be given back", func() bool { return len(g.slots) == 0 })
+}

@@ -285,9 +285,15 @@ func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind, path
 	g.mu.Unlock()
 
 	g.ix.SetKind(k)
+	sink := &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}
 	f := &follower[slim, *slim]{c: g.c, path: path, selector: selector, pageSize: g.opts.PageSize, streaming: &g.streaming,
-		sink: &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}, retry: g.opts.Retry}
-	go f.run(wctx)
+		sink: sink, retry: g.opts.Retry}
+	go func() {
+		f.run(wctx)
+		// A kind stopped in the middle of a sync still holds its slot:
+		// run returns on a cancelled context without reporting a failure.
+		sink.release()
+	}()
 }
 
 func (g *Ingester) stop(crdName string) {

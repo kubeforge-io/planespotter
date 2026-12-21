@@ -31,7 +31,7 @@ export function Apis() {
   return (
     <div className="page">
       <Hero
-        tone={broken.length ? "bad" : composites.unready ? "warn" : "ok"}
+        tone={broken.length ? "bad" : "ok"}
         title={broken.length ? `${broken.length} of ${n} APIs cannot be served` : `All ${n} APIs are served`}
         sub={
           broken.length
