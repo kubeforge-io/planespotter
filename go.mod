@@ -1,6 +1,6 @@
 module github.com/kubeforge-io/planespotter
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/google/btree v1.1.3
