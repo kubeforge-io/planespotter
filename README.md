@@ -33,7 +33,9 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 | Errors | Failing resources grouped by what they report |
 | Any object | Conditions, related objects, live YAML and events. Claims and composites add a graph and a tree of what they compose; compositions and operations add their function pipeline, step by step |
 
-It follows the cluster live and works with Crossplane v1 and v2. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit covers 150,000 resources.
+It follows the cluster live and reads Crossplane's v1 and v2 shapes. It is built for large control planes: memory is about 150Mi plus 2Ki per resource, so the default 512Mi limit should cover 150,000 resources.
+
+**Status.** Planespotter is young: 0.x, first released in December 2026, with one maintainer. It runs in production on a control plane with tens of thousands of resources. The larger numbers here come from synthetic load, not from a real cluster. CI installs every change into a cluster with the current stable Crossplane; the v1 shapes are covered by tests, not by an install. Much of the code was written with an AI assistant and reviewed by the maintainer.
 
 ## A look
 
@@ -198,7 +200,7 @@ Dependencies are updated by Dependabot. Every Monday it opens one pull request w
 
 ## Contribute
 
-Issues and pull requests are open to everyone. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and what a change has to hold to.
+Issues and pull requests are open to everyone. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and what a change has to hold to. Who maintains it is in [MAINTAINERS.md](MAINTAINERS.md), how to report a vulnerability in [SECURITY.md](SECURITY.md), and the [code of conduct](CODE_OF_CONDUCT.md) applies.
 
 ## Release
 

@@ -116,7 +116,7 @@ podDisruptionBudget:
   minAvailable: 1
 
 # Memory grows with the number of resources: allow about 150Mi plus 2Ki per
-# resource. 512Mi covers 150,000.
+# resource. 512Mi should cover 150,000.
 resources:
   requests:
     cpu: 100m
