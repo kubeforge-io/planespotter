@@ -138,7 +138,8 @@ func (ix *Index) configOf(o *semantics.Obj) string {
 
 // setConfigKind records a kind of provider config, and names again the
 // config of every resource that may have been waiting for it: kinds are
-// discovered while resources are already being read. Callers hold mu.
+// discovered while resources are already being read. Callers hold mu for
+// writing.
 func (ix *Index) setConfigKind(k Kind) {
 	for i, c := range ix.configKinds {
 		if c.id == k.ID {
@@ -154,12 +155,19 @@ func (ix *Index) setConfigKind(k Kind) {
 		if e.Role != semantics.RoleManaged {
 			continue
 		}
-		for _, o := range e.objs {
-			if c := ix.configOf(o); c != o.Config {
-				ix.leave(o)
-				o.Config = c
-				ix.enter(o)
+		for uid, o := range e.objs {
+			c := ix.configOf(o)
+			if c == o.Config {
+				continue
 			}
+			// What is indexed is never written to: a request that got it
+			// from Get or from a page of a list reads it without the lock.
+			// A copy with the new name takes its place.
+			renamed := *o
+			renamed.Config = c
+			ix.unlink(o)
+			e.objs[uid] = &renamed
+			ix.link(&renamed)
 		}
 	}
 }
@@ -320,6 +328,21 @@ func (ix *Index) Get(uid string) (*semantics.Obj, bool) {
 	defer ix.mu.RUnlock()
 	o, ok := ix.byUID[uid]
 	return o, ok
+}
+
+// Each calls f for every object there is at the time of the call. The lock
+// is held only to collect them: what is indexed is never written to, so f
+// reads the objects without it, and may take as long as it needs.
+func (ix *Index) Each(f func(*semantics.Obj)) {
+	ix.mu.RLock()
+	objs := make([]*semantics.Obj, 0, len(ix.byUID))
+	for _, o := range ix.byUID {
+		objs = append(objs, o)
+	}
+	ix.mu.RUnlock()
+	for _, o := range objs {
+		f(o)
+	}
 }
 
 // Status summarizes how complete the index is.

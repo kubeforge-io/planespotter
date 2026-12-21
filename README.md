@@ -67,7 +67,7 @@ Crossplane must already be installed. The chart binds to Crossplane's `crossplan
 ### Helm
 
 ```sh
-helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.4.3 \
+helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.4.4 \
   -n planespotter --create-namespace
 kubectl -n planespotter port-forward svc/planespotter 8080:80
 ```
@@ -112,7 +112,7 @@ The values that matter. All of them are in the [chart's README](charts/planespot
 | --- | --- | --- |
 | `clusterName` | `""` | Name shown in the UI, to tell clusters apart |
 | `replicaCount` | `1` | Two or more share one set of watches through a Lease. They add availability, not capacity |
-| `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go heap limit follows it |
+| `resources.limits.memory` | `512Mi` | Allow 150Mi plus 2Ki per resource. The Go runtime is held a tenth under it |
 | `qps` | `50` | Requests per second to the API server, at most |
 | `rbac.crossplaneViewRole` | `crossplane-view` | The ClusterRole that grants read access to Crossplane's kinds. The chart binds the role you name and cannot see what it grants, so it must be one that only reads; the well-known admin and edit roles are refused. Set to `""` if you run Crossplane without its RBAC manager |
 | `rbac.events` | `true` | Read Events, for the Events tab |
@@ -210,7 +210,7 @@ A release is a tag on `main`:
 git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v1.2.3-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
+The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v1.2.3-rc.1`, makes a pre-release. The chart and the image always carry the same version. The Helm command above and `Chart.yaml` have to name that version before the tag is pushed: the workflow stops, before it publishes anything, if they do not.
 
 Publishing is safe to repeat. If a job of the release fails for a reason that is not in the code, such as the registry refusing a push, re-run the failed jobs of that run: nothing needs a new tag.
 

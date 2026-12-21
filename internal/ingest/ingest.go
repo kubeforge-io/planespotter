@@ -23,6 +23,9 @@ type Options struct {
 	PageSize int
 	// Retry is the first delay after a failed request. Zero means one second.
 	Retry time.Duration
+	// Sweep is how often the strings shared between objects are checked
+	// for ones nothing uses any more. Zero means every ten minutes.
+	Sweep time.Duration
 }
 
 // Ingester owns every watch Planespotter holds.
@@ -35,6 +38,8 @@ type Ingester struct {
 	streaming atomic.Bool
 	// slots limits concurrent first syncs.
 	slots chan struct{}
+	// swept is how many shared strings were left after the last sweep.
+	swept int
 
 	// refKinds holds every kind a composite has referenced; refQueue feeds
 	// the ones not yet looked at to followComposed.
@@ -50,6 +55,8 @@ type Ingester struct {
 type worker struct {
 	kind   index.Kind
 	cancel context.CancelFunc
+	// done is closed when the follower has returned.
+	done chan struct{}
 }
 
 func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester {
@@ -58,6 +65,9 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 	}
 	if o.PageSize <= 0 {
 		o.PageSize = 500
+	}
+	if o.Sweep <= 0 {
+		o.Sweep = 10 * time.Minute
 	}
 	g := &Ingester{c: c, ix: ix, log: log, opts: o, in: semantics.NewInterner(), workers: map[string]*worker{},
 		slots: make(chan struct{}, o.SyncConcurrency), refQueue: make(chan gvk, 4096), discovered: make(chan struct{})}
@@ -69,11 +79,49 @@ func New(c *kube.Client, ix *index.Index, log *slog.Logger, o Options) *Ingester
 // kind. It returns when the context ends.
 func (g *Ingester) Run(ctx context.Context) {
 	go g.followComposed(ctx)
+	go g.sweep(ctx)
 	f := &follower[crd, *crd]{
 		c: g.c, path: "/apis/apiextensions.k8s.io/v1/customresourcedefinitions", pageSize: 100,
 		streaming: &g.streaming, sink: &crdSink{g: g, ctx: ctx}, retry: g.opts.Retry,
 	}
 	f.run(ctx)
+}
+
+// minSweep is the number of shared strings below which none are looked for
+// that could go: a few thousand short strings are not worth a pass over
+// every object.
+const minSweep = 4096
+
+// sweep forgets, from time to time, the shared strings no object has any
+// more. The interner holds every label value and every error text it was
+// ever given, and a cluster where resources come and go, or fail with a
+// different message each time, gives it new ones for as long as it runs.
+//
+// A sweep reads every object, so it only happens once the strings have
+// doubled since the last one: in a cluster that stands still, never.
+func (g *Ingester) sweep(ctx context.Context) {
+	t := time.NewTicker(g.opts.Sweep)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		g.sweepOnce()
+	}
+}
+
+func (g *Ingester) sweepOnce() {
+	before := g.in.Len()
+	if before < minSweep || before < 2*g.swept {
+		return
+	}
+	g.in.Sweep(func(mark func(string)) {
+		g.ix.Each(func(o *semantics.Obj) { o.Interned(mark) })
+	})
+	g.swept = g.in.Len()
+	g.log.Debug("forgot shared strings no object has any more", "before", before, "after", g.swept)
 }
 
 // ---- discovery ----
@@ -224,6 +272,8 @@ type crdSink struct {
 	listed map[string]bool
 }
 
+func (s *crdSink) prepare() {}
+
 func (s *crdSink) begin() { s.listed = map[string]bool{} }
 
 func (s *crdSink) upsert(c *crd) {
@@ -271,28 +321,29 @@ func (s *crdSink) resumed() { s.g.log.Info("following CustomResourceDefinitions 
 // start begins following a kind, or restarts it if its version or scope changed.
 func (g *Ingester) start(ctx context.Context, crdName string, k index.Kind, path, selector, mrd string) {
 	g.mu.Lock()
-	if w, ok := g.workers[crdName]; ok {
+	old, restart := g.workers[crdName]
+	if restart {
+		w := old
 		same := w.kind.ID == k.ID && w.kind.Version == k.Version && w.kind.Namespaced == k.Namespaced && w.kind.Role == k.Role && w.kind.Package == k.Package
 		if same {
 			g.mu.Unlock()
 			return
 		}
-		w.cancel()
-		g.ix.DropKind(w.kind.ID)
 	}
 	wctx, cancel := context.WithCancel(ctx)
-	g.workers[crdName] = &worker{kind: k, cancel: cancel}
+	w := &worker{kind: k, cancel: cancel, done: make(chan struct{})}
+	g.workers[crdName] = w
 	g.mu.Unlock()
+	if restart {
+		g.end(old)
+	}
 
 	g.ix.SetKind(k)
-	sink := &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}
 	f := &follower[slim, *slim]{c: g.c, path: path, selector: selector, pageSize: g.opts.PageSize, streaming: &g.streaming,
-		sink: sink, retry: g.opts.Retry}
+		sink: &kindSink{g: g, ctx: wctx, kind: k, mrd: mrd}, slots: g.slots, retry: g.opts.Retry}
 	go func() {
+		defer close(w.done)
 		f.run(wctx)
-		// A kind stopped in the middle of a sync still holds its slot:
-		// run returns on a cancelled context without reporting a failure.
-		sink.release()
 	}()
 }
 
@@ -302,9 +353,24 @@ func (g *Ingester) stop(crdName string) {
 	delete(g.workers, crdName)
 	g.mu.Unlock()
 	if ok {
-		w.cancel()
-		g.ix.DropKind(w.kind.ID)
+		g.end(w)
 	}
+}
+
+// end stops a worker and removes its kind, in that order and not before the
+// follower has returned. A follower that was only told to stop can be in the
+// middle of an object, and would write it after its kind was dropped: into
+// nothing, or, when the kind is started again under the same name, into the
+// kind of the follower that took its place. A kind has one follower at a
+// time, and none once end returns.
+//
+// Only discovery and the lookup of composed kinds call this, never a
+// follower of a kind, and a follower that is told to stop waits for nothing
+// but its own context, so the wait is short.
+func (g *Ingester) end(w *worker) {
+	w.cancel()
+	<-w.done
+	g.ix.DropKind(w.kind.ID)
 }
 
 // ---- one kind ----
@@ -319,25 +385,14 @@ type kindSink struct {
 	g    *Ingester
 	ctx  context.Context
 	kind index.Kind
-	// held is true while this kind occupies a first-sync slot.
-	held bool
 	// mrd is the definition the kind was generated from; its owner is the
 	// provider, which is looked up before the first object is indexed.
 	mrd string
 }
 
-func (s *kindSink) begin() {
-	s.resolveProvider()
-	if !s.held {
-		select {
-		case s.g.slots <- struct{}{}:
-			s.held = true
-		case <-s.ctx.Done():
-			return
-		}
-	}
-	s.g.ix.BeginSync(s.kind.ID)
-}
+func (s *kindSink) prepare() { s.resolveProvider() }
+
+func (s *kindSink) begin() { s.g.ix.BeginSync(s.kind.ID) }
 
 const mrdKind = "apiextensions.crossplane.io/managedresourcedefinitions"
 
@@ -374,13 +429,6 @@ func (s *kindSink) resolveProvider() {
 	}
 }
 
-func (s *kindSink) release() {
-	if s.held {
-		<-s.g.slots
-		s.held = false
-	}
-}
-
 func (s *kindSink) upsert(in *slim) {
 	o := (*semantics.Slim)(in)
 	if o.Kind == "" { // lists of built-in types omit these on items
@@ -398,11 +446,9 @@ func (s *kindSink) remove(o *slim) { s.g.ix.Delete(s.kind.ID, o.Metadata.UID) }
 
 func (s *kindSink) synced() {
 	s.g.ix.EndSync(s.kind.ID)
-	s.release()
 }
 
 func (s *kindSink) failed(err error) {
-	s.release()
 	if s.ctx.Err() != nil {
 		return
 	}

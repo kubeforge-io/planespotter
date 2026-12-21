@@ -27,6 +27,9 @@ type item interface {
 
 // sink receives one resource's objects.
 type sink[T any] interface {
+	// prepare is called before a full sync, and before the follower waits
+	// for its turn to sync: for what may take a while and needs no turn.
+	prepare()
 	// begin starts a full sync: everything current is about to be sent.
 	begin()
 	upsert(obj *T)
@@ -52,6 +55,9 @@ type follower[T any, P interface {
 	// them learns that streaming lists are not supported, none tries again.
 	streaming *atomic.Bool
 	sink      sink[T]
+	// slots, if set, limits how many followers sync at once: sync takes
+	// one for as long as it runs, and nothing else takes or gives one.
+	slots chan struct{}
 	// retry is the first delay after a failure; it doubles from there.
 	// Zero means one second.
 	retry time.Duration
@@ -64,10 +70,14 @@ type follower[T any, P interface {
 // maxRetry bounds the delay between attempts for anything but a refusal.
 const maxRetry = time.Minute
 
-// reached records that the API server answered: the next failure starts
-// from the shortest delay again, and a watch that had failed is back.
+// settled is how many first delays a watch has to live before its end is
+// taken for the API server's routine: with the default of one second, five.
+const settled = 5
+
+// reached records that the API server answered, and that a watch that had
+// failed is back. It does not shorten the delay: an answer is not yet a
+// watch that holds.
 func (f *follower[T, P]) reached(watching bool) {
-	f.delay = f.retry
 	if f.failing && watching {
 		f.sink.resumed()
 	}
@@ -97,9 +107,15 @@ var errResync = errors.New("watch expired")
 // It never lists on a timer: after the first sync it only reads its watch,
 // and lists again only when the API server says the watch cannot resume.
 //
-// A failure is retried after a delay that doubles each time and starts over
-// only once the API server has answered. While it is down, each kind asks
-// less and less often, not once a second for as long as it lasts.
+// Whether the next turn starts at once is decided by what this one got done,
+// not by how it ended. A watch that lived a while and was then closed, or
+// refused as too old, is the API server's routine: it is resumed, or listed
+// again, at once. Every other turn waits first, for a delay that doubles each
+// time and starts over only after such a watch: a request that failed, a list
+// that broke, and also a watch that ended as soon as it began, whether it was
+// closed without a word or answered that it had expired. Each of those can
+// repeat for as long as its cause lasts, and each repeat is a request to the
+// API server, or a list of the whole kind.
 func (f *follower[T, P]) run(ctx context.Context) {
 	if f.retry <= 0 {
 		f.retry = time.Second
@@ -108,32 +124,45 @@ func (f *follower[T, P]) run(ctx context.Context) {
 	rv := ""
 	for ctx.Err() == nil {
 		var err error
-		if rv == "" {
+		// listing is true for as long as this turn has not got past the
+		// list: what fails then failed before there was anything to resume.
+		listing := rv == ""
+		if listing {
 			if rv, err = f.sync(ctx); err == nil {
 				f.reached(false)
+				listing = false
 			}
 		}
+		var watched time.Duration
 		if err == nil {
+			started := time.Now()
 			rv, err = f.watch(ctx, rv, false)
+			watched = time.Since(started)
 		}
+		// closed is a watch the server ended that can resume from rv, and
+		// expired one that cannot, so the kind is listed again. Neither is
+		// a failure to report: what the index holds is still served.
+		closed := !listing && (err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
+		expired := !listing && (errors.Is(err, errResync) || kube.IsStatus(err, http.StatusGone))
 		switch {
 		case ctx.Err() != nil:
 			return
-		case err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
-			// The server closes watches from time to time; resume from rv.
-			continue
-		case errors.Is(err, errResync):
-			rv = ""
-			continue
 		case kube.IsStatus(err, http.StatusNotFound):
 			f.sink.failed(err)
 			return // the kind is gone; discovery starts a new follower if it returns
-		case kube.IsStatus(err, http.StatusGone):
-			rv = ""
-			continue
 		}
-		f.sink.failed(err)
-		f.failing = true
+		if !closed {
+			rv = ""
+		}
+		if closed || expired {
+			if watched >= settled*f.retry {
+				f.delay = f.retry
+				continue
+			}
+		} else {
+			f.sink.failed(err)
+			f.failing = true
+		}
 		wait := f.delay
 		if kube.IsStatus(err, http.StatusForbidden) {
 			wait = 5 * time.Minute // RBAC rarely changes; ask again, but seldom
@@ -153,6 +182,17 @@ func (f *follower[T, P]) run(ctx context.Context) {
 // the initial state is complete, then handed back to run through the returned
 // resourceVersion.
 func (f *follower[T, P]) sync(ctx context.Context) (string, error) {
+	f.sink.prepare()
+	if f.slots != nil {
+		select {
+		case f.slots <- struct{}{}:
+			// Given back however sync ends: complete, failed, or
+			// abandoned because the follower was stopped.
+			defer func() { <-f.slots }()
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	f.sink.begin()
 	if f.streaming.Load() {
 		rv, err := f.watch(ctx, "", true)

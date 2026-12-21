@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build ui test lint chart-test image e2e screenshots
+.PHONY: build ui test lint vuln chart-test image e2e screenshots
 
 # build makes bin/planespotter with the UI embedded.
 build: ui
@@ -17,6 +17,10 @@ test: lint
 lint:
 	hack/lint-readonly.sh
 	@test -z "$$(gofmt -l cmd internal e2e hack)" || { echo "gofmt needed:"; gofmt -l cmd internal e2e hack; exit 1; }
+
+# vuln reports known vulnerabilities in code that is reachable from here.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 # chart-test lints the chart and checks the two promises its RBAC makes:
 # a default install grants read verbs only, and Secrets cannot be granted.

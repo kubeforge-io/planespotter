@@ -5,6 +5,21 @@ cd "$(dirname "$0")/.."
 chart=charts/planespotter
 read_only='^\s*verbs: \["get", "list", "watch"\]$'
 
+# A checkout installs the release the README names. A release sets both
+# versions itself, so nothing else says when these fall behind, and a chart
+# taken from the repository then runs an image from long ago.
+readme=$(sed -n 's/.*charts\/planespotter --version \([0-9][^ ]*\).*/\1/p' README.md | head -1)
+for field in version appVersion; do
+  got=$(sed -n "s/^$field: \"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" $chart/Chart.yaml)
+  [ -n "$readme" ] && [ "$got" = "$readme" ] || { echo "chart: $field in Chart.yaml is '$got', the README installs '$readme'" >&2; exit 1; }
+done
+# The release workflow says which version it is making, and that is the one
+# both must name. A pre-release or a snapshot, whose version has a suffix,
+# is not what the README installs.
+if [[ "${RELEASE_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$RELEASE_VERSION" != "$readme" ]; then
+  echo "chart: releasing $RELEASE_VERSION, but the README and Chart.yaml install '$readme'" >&2; exit 1
+fi
+
 # A default install grants read verbs only, and makes no Role at all.
 out=$(helm template ps $chart -n planespotter)
 grep -q 'verbs:' <<<"$out" || { echo "chart: rendered no rules" >&2; exit 1; }

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"k8s.io/client-go/rest"
 
@@ -282,9 +283,11 @@ func TestOutageBacksOffAndRecovers(t *testing.T) {
 	}
 }
 
-// A kind that is stopped while its first sync is in flight gives its
-// first-sync slot back: with the slots gone, no kind would sync again.
-func TestStoppedKindReleasesItsSlot(t *testing.T) {
+// A kind that is stopped has no follower any more by the time stop returns,
+// in whatever state it was: here in a first sync that never completes. So
+// its slot is back, where with the slots gone no kind would sync again, and
+// nothing of it can be written into a kind started under the same name.
+func TestStoppedKindIsGoneWhenStopReturns(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -298,9 +301,200 @@ func TestStoppedKindReleasesItsSlot(t *testing.T) {
 	g := New(c, index.New(), slog.New(slog.NewTextHandler(io.Discard, nil)), Options{SyncConcurrency: 1})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	const name = "buckets.aws.example.org"
 	k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
-	g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+	returned := func(w *worker) bool {
+		select {
+		case <-w.done:
+			return true
+		default:
+			return false
+		}
+	}
+	worker := func() *worker {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return g.workers[name]
+	}
+
+	g.start(ctx, name, k, "/apis/aws.example.org/v1/buckets", "", "")
 	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
-	g.stop("buckets.aws.example.org")
-	wait(t, "the slot to be given back", func() bool { return len(g.slots) == 0 })
+	first := worker()
+	g.stop(name)
+	if !returned(first) || len(g.slots) != 0 {
+		t.Fatalf("stop returned while the follower was still there: returned %v, %d slots taken", returned(first), len(g.slots))
+	}
+
+	// The same holds for a kind that is started again because it changed.
+	g.start(ctx, name, k, "/apis/aws.example.org/v1/buckets", "", "")
+	wait(t, "the sync to take its slot", func() bool { return len(g.slots) == 1 })
+	second := worker()
+	k.Version = "v2"
+	g.start(ctx, name, k, "/apis/aws.example.org/v2/buckets", "", "")
+	if !returned(second) {
+		t.Error("the kind was started again while its previous follower was still there")
+	}
+	wait(t, "the new follower to take the slot", func() bool { return len(g.slots) == 1 })
+	g.stop(name)
+	if len(g.slots) != 0 {
+		t.Errorf("%d slots taken with no kind left", len(g.slots))
+	}
+}
+
+// A list that breaks part-way, as one cut off by a proxy or by an API server
+// that is shutting down, is a failure like any other: it is asked for again
+// after a delay that grows, not at once and for as long as it keeps breaking.
+// Each attempt reads the whole kind from the API server.
+func TestBrokenListBacksOff(t *testing.T) {
+	for _, mode := range []string{"streaming list", "paged list"} {
+		t.Run(mode, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mode == "paged list" && r.URL.Query().Get("sendInitialEvents") == "true" {
+					http.Error(w, `{"message":"sendInitialEvents is not supported"}`, http.StatusBadRequest)
+					return
+				}
+				hits.Add(1)
+				if mode == "paged list" {
+					fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[{"metadata":{"name":"a","uid":"u-a"}},`)
+				} else {
+					json.NewEncoder(w).Encode(map[string]any{"type": "ADDED", "object": mr("Bucket", "a", "u-a", "True")})
+				}
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler) // the connection drops before the list is complete
+			}))
+			defer srv.Close()
+			c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ix := index.New()
+			const retry = 20 * time.Millisecond
+			g := New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Retry: retry})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+			ix.SetKind(k)
+			g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+			wait(t, "the kind to be reported as failing", func() bool { return ix.Status().Kinds["failed"] == 1 })
+			// As in the outage above: doubling from 20ms allows 5 attempts.
+			time.Sleep(30 * retry)
+			if n := hits.Load(); n > 8 {
+				t.Errorf("%d lists in %v: a list that breaks is asked for again without a pause", n, 30*retry)
+			}
+		})
+	}
+}
+
+// Resources that come and go leave nothing behind: the label values only
+// they had are forgotten with them, not kept for as long as the process runs.
+func TestStringsOfDeletedObjectsAreForgotten(t *testing.T) {
+	ix := index.New()
+	g := New(nil, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{})
+	k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+	ix.SetKind(k)
+	sink := &kindSink{g: g, ctx: context.Background(), kind: k}
+	obj := func(i int) *slim {
+		var s slim
+		s.APIVersion, s.Kind = "aws.example.org/v1", "Bucket"
+		s.Metadata.Name, s.Metadata.UID = fmt.Sprint("b", i), fmt.Sprint("u", i)
+		s.Metadata.Labels = map[string]string{"crossplane.io/claim-name": fmt.Sprint("claim-", i)}
+		return &s
+	}
+	const n, stay = 3 * minSweep, 10
+	for i := 0; i < n; i++ {
+		sink.upsert(obj(i))
+	}
+	for i := stay; i < n; i++ {
+		sink.remove(obj(i))
+	}
+	if got := g.in.Len(); got < n {
+		t.Fatalf("%d strings held for %d objects, before any sweep", got, n)
+	}
+	g.sweepOnce()
+	// Each object that stays has one string of its own; the kind, the
+	// version and the label's key are shared.
+	if got := g.in.Len(); got > stay+10 {
+		t.Errorf("%d strings held for the %d objects that are left", got, stay)
+	}
+	// What is left is still what new objects share.
+	a, _ := ix.Get("u0")
+	sink.upsert(obj(n))
+	b, _ := ix.Get(fmt.Sprint("u", n))
+	if unsafe.StringData(a.Kind) != unsafe.StringData(b.Kind) {
+		t.Error("an object read after the sweep does not share its kind's name with one read before")
+	}
+}
+
+// A watch that ends as soon as it starts is paced like a failure, however it
+// ends: closed without a word, refused as expired, or with an ERROR event.
+// The first is resumed and the other two list the whole kind again, and none
+// of them may be done without a pause for as long as it goes on. A watch that
+// ends after it has lived a while is the API server's routine, and is
+// resumed at once.
+func TestWatchThatEndsAtOnceIsPaced(t *testing.T) {
+	const retry = 20 * time.Millisecond
+	follow := func(t *testing.T, watch http.HandlerFunc) (lists, watches *atomic.Int32) {
+		lists, watches = new(atomic.Int32), new(atomic.Int32)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch q := r.URL.Query(); {
+			case q.Get("sendInitialEvents") == "true":
+				http.Error(w, `{"message":"sendInitialEvents is not supported"}`, http.StatusBadRequest)
+			case q.Get("watch") == "true":
+				watches.Add(1)
+				watch(w, r)
+			default:
+				lists.Add(1)
+				fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[]}`)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		c, err := kube.New(&rest.Config{Host: srv.URL}, kube.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ix := index.New()
+		g := New(c, ix, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Retry: retry})
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		k := index.Kind{ID: "aws.example.org/buckets", Group: "aws.example.org", Version: "v1", Kind: "Bucket", Resource: "buckets", Role: semantics.RoleManaged}
+		ix.SetKind(k)
+		g.start(ctx, "buckets.aws.example.org", k, "/apis/aws.example.org/v1/buckets", "", "")
+		wait(t, "the first watch", func() bool { return watches.Load() > 0 })
+		return lists, watches
+	}
+	for name, watch := range map[string]http.HandlerFunc{
+		"closed at once": func(w http.ResponseWriter, r *http.Request) {},
+		"expired": func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"message":"too old resource version"}`, http.StatusGone)
+		},
+		"error event": func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"type":"ERROR","object":{"code":410,"message":"too old resource version"}}`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lists, watches := follow(t, watch)
+			// Doubling from 20ms allows 5 attempts in 30 times that.
+			time.Sleep(30 * retry)
+			if l, w := lists.Load(), watches.Load(); l > 8 || w > 8 {
+				t.Errorf("%d lists and %d watches in %v: a watch that ends at once is taken up again without a pause", l, w, 30*retry)
+			}
+		})
+	}
+	t.Run("closed after a while", func(t *testing.T) {
+		const lives = 8 * retry
+		_, watches := follow(t, func(w http.ResponseWriter, r *http.Request) {
+			w.(http.Flusher).Flush()
+			select {
+			case <-time.After(lives):
+			case <-r.Context().Done():
+			}
+		})
+		// Ten lifetimes hold ten watches when each is resumed at once. A
+		// pause that grew with each would leave room for half of them.
+		time.Sleep(10 * lives)
+		if w := watches.Load(); w < 8 {
+			t.Errorf("%d watches in ten lifetimes of one: a watch the server closed in its own time is not resumed at once", w)
+		}
+	})
 }

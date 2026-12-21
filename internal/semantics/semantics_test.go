@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -222,5 +223,107 @@ func TestCompositeWaitingIsNotAnErrorButUnsyncedIs(t *testing.T) {
 		 {"type":"Ready","status":"False","reason":"Creating","message":"Unready resources: bucket"}`))
 	if blocked.Summary != "Unsynced resources: bucket" || blocked.ErrorID == "" {
 		t.Errorf("could not apply a part: summary %q, error id %q; want the Synced message, counted as an error", blocked.Summary, blocked.ErrorID)
+	}
+}
+
+// Interned has to name every string Project shares: one it leaves out is
+// forgotten by a sweep while objects still have it, and is then held once
+// per object again instead of once.
+func TestInternedNamesWhatProjectShares(t *testing.T) {
+	docs := map[string]string{
+		RoleManaged: `{"apiVersion":"s3.aws.upbound.io/v1beta1","kind":"Bucket",
+			"metadata":{"name":"b","namespace":"team-a","uid":"u1","labels":{"crossplane.io/claim-name":"shop"},"finalizers":["finalizer.managedresource.crossplane.io"]},
+			"spec":{"providerConfigRef":{"name":"default","kind":"ClusterProviderConfig"}},
+			"status":{"conditions":[{"type":"Synced","status":"False","reason":"ReconcileError","message":"create failed: access denied"},{"type":"Ready","status":"False","reason":"Creating"}]}}`,
+		RoleComposite: `{"apiVersion":"example.org/v1","kind":"XShop","metadata":{"name":"shop-x","uid":"u2"},
+			"spec":{"compositionRef":{"name":"shops"},"compositionRevisionRef":{"name":"shops-abc"},"compositionUpdatePolicy":"Manual",
+				"claimRef":{"apiVersion":"example.org/v1","kind":"Shop","namespace":"team-a","name":"shop"},
+				"resourceRefs":[{"apiVersion":"s3.aws.upbound.io/v1beta1","kind":"Bucket","name":"b"}]}}`,
+		RoleCore: `{"apiVersion":"apiextensions.crossplane.io/v1","kind":"Composition","metadata":{"name":"shops","uid":"u3",
+				"labels":{"pkg.crossplane.io/package":"platform","crossplane.io/composition-name":"shops"},
+				"ownerReferences":[{"kind":"ConfigurationRevision","name":"platform-1","uid":"o1","controller":true}]},
+			"spec":{"package":"xpkg.example.org/platform:v1","desiredState":"Active","group":"example.org","scope":"Namespaced","mode":"Pipeline",
+				"names":{"kind":"XShop"},"claimNames":{"kind":"Shop"},"versions":[{"name":"v1","served":true}],
+				"compositeTypeRef":{"apiVersion":"example.org/v1","kind":"XShop"},
+				"pipeline":[{"step":"render","functionRef":{"name":"function-go-templating"}}],
+				"of":{"apiVersion":"ec2.aws.upbound.io/v1beta1","kind":"VPC","resourceRef":{"name":"vpc","namespace":"net"}},
+				"by":{"apiVersion":"eks.aws.upbound.io/v1beta1","kind":"Cluster","resourceRef":{"name":"eks"}}},
+			"status":{"currentRevision":"platform-1"}}`,
+	}
+	for role, doc := range docs {
+		var s Slim
+		if err := json.Unmarshal([]byte(doc), &s); err != nil {
+			t.Fatal(err)
+		}
+		in := NewInterner()
+		o := Project(&s, "", role, in)
+		before := in.Len()
+		in.Sweep(func(mark func(string)) { o.Interned(mark) })
+		if after := in.Len(); after != before || before < 5 {
+			t.Errorf("%s: %d of %d shared strings are named by Interned", role, after, before)
+		}
+		in.Sweep(func(func(string)) {})
+		if in.Len() != 0 {
+			t.Errorf("%s: %d strings are kept that nothing has", role, in.Len())
+		}
+	}
+}
+
+// ownStrings are the string fields an object does not share with others:
+// what is its own (a name, a UID, a message), and what it is handed rather
+// than given by an Interner (the kind's ID, its role, its provider).
+var ownStrings = map[string]bool{
+	"Obj.UID": true, "Obj.KindID": true, "Obj.Role": true, "Obj.Name": true, "Obj.ResourceVersion": true,
+	"Obj.Owner": true, "Obj.ExternalName": true, "Obj.Config": true, "Obj.Summary": true, "Obj.Provider": true,
+	"Cond.Message": true, "Ref.Name": true, "Core.Reason": true, "Owner.UID": true,
+}
+
+// fillStrings gives every string under v a value of its own and reports it
+// with the field it is in, as Type.Field. Pointers are set and slices get
+// one element, so that no field is left out for being empty.
+func fillStrings(v reflect.Value, field string, n *int, found func(field, value string)) {
+	switch v.Kind() {
+	case reflect.String:
+		*n++
+		s := fmt.Sprint(field, "#", *n)
+		v.SetString(s)
+		found(field, s)
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillStrings(v.Elem(), field, n, found)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillStrings(v.Index(0), field, n, found)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			fillStrings(v.Field(i), v.Type().Name()+"."+v.Type().Field(i).Name, n, found)
+		}
+	}
+}
+
+// Every string field of an object is either its own or named by Interned.
+// A field added to Obj, Core or what they hold fails this until it is put
+// in one place or the other, so Interned cannot fall behind Project unseen:
+// a shared string it does not name is forgotten by a sweep while in use.
+func TestEveryStringIsOwnOrInterned(t *testing.T) {
+	var o Obj
+	want := map[string]string{}
+	n := 0
+	fillStrings(reflect.ValueOf(&o).Elem(), "", &n, func(field, value string) {
+		if !ownStrings[field] {
+			want[value] = field
+		}
+	})
+	if len(want) < 30 {
+		t.Fatalf("only %d shared strings found: the walk does not reach the fields", len(want))
+	}
+	o.Interned(func(s string) {
+		if _, ok := want[s]; !ok && s != "" {
+			t.Errorf("Interned names %q, which is listed as the object's own", s)
+		}
+		delete(want, s)
+	})
+	for _, field := range want {
+		t.Errorf("%s is neither named by Interned nor listed as the object's own", field)
 	}
 }

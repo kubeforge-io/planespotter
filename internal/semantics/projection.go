@@ -319,6 +319,12 @@ func unix(s string) int64 {
 
 // Interner deduplicates strings that repeat across objects: kinds,
 // namespaces, label keys and values, condition types and reasons.
+//
+// It holds every string it was ever given until Sweep is called, also those
+// of objects that are long gone: the value of a label only one object had,
+// the text of an error nothing reports any more. Whoever owns the objects
+// calls Sweep from time to time, so that what a cluster churns through does
+// not add up for as long as the process runs.
 type Interner struct {
 	mu sync.Mutex
 	m  map[string]string
@@ -339,4 +345,91 @@ func (in *Interner) S(s string) string {
 	v := strings.Clone(s)
 	in.m[v] = v
 	return v
+}
+
+// Len is how many strings are held.
+func (in *Interner) Len() int {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return len(in.m)
+}
+
+// Sweep forgets every string but those in use. live calls mark for each
+// string that is, through Obj.Interned for every object there is. S waits
+// while it runs. A string marked by nobody that is in use after all, on an
+// object projected but not yet indexed, stays valid; it is only not shared
+// with the next object that has it.
+func (in *Interner) Sweep(live func(mark func(string))) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	kept := make(map[string]string, len(in.m)/2)
+	live(func(s string) {
+		if v, ok := in.m[s]; ok {
+			kept[v] = v
+		}
+	})
+	in.m = kept
+}
+
+// Interned calls f for every string of the object that Project took from an
+// Interner. It names the same fields as Project, derive and projectCore do.
+func (o *Obj) Interned(f func(string)) {
+	f(o.APIVersion)
+	f(o.Kind)
+	f(o.Namespace)
+	for _, l := range o.Labels {
+		f(l.K)
+		f(l.V)
+	}
+	for _, s := range o.Finalizers {
+		f(s)
+	}
+	ref := func(r *Ref) {
+		if r != nil {
+			f(r.APIVersion)
+			f(r.Kind)
+			f(r.Namespace)
+		}
+	}
+	for i := range o.Refs {
+		ref(&o.Refs[i])
+	}
+	ref(o.ClaimRef)
+	f(o.UpdatePolicy)
+	f(o.Composition)
+	f(o.Revision)
+	f(o.ProviderConfig)
+	f(o.ProviderConfigKind)
+	for i := range o.Conditions {
+		f(o.Conditions[i].Type)
+		f(o.Conditions[i].Reason)
+	}
+	f(o.ErrorText)
+	f(o.ErrorID)
+	if c := o.Core; c != nil {
+		f(c.Package)
+		f(c.DesiredState)
+		f(c.Group)
+		f(c.Scope)
+		f(c.Mode)
+		f(c.XRKind)
+		f(c.ClaimKind)
+		for _, v := range c.Versions {
+			f(v)
+		}
+		ref(c.For)
+		for _, st := range c.Functions {
+			f(st.Name)
+			f(st.Function)
+		}
+		ref(c.Of)
+		ref(c.By)
+		f(c.CurrentRevision)
+		f(c.ParentPackage)
+		f(c.CompositionName)
+		for _, w := range c.Owners {
+			f(w.Kind)
+			f(w.Name)
+		}
+	}
 }
