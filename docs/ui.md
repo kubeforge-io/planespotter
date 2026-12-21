@@ -50,7 +50,9 @@ There is no cluster-wide node graph. The graph of one composite and what it comp
 
 ## Column widths
 
-`Table` takes `cols`: a number is pixels, and a string such as `"2fr"` is a share of what the pixel columns leave. Pixel widths go to columns whose content has a known size (state, True/False, ages, counts); shares go to names, kinds and messages. Adding a column means deciding its width; there is no default. See [Width](#width).
+`Table` takes `cols`: a number is pixels, and a string such as `"2fr"` is a share of what the pixel columns leave. Pixel widths go to columns whose content has a known size (state, True/False, ages, counts); shares go to names, kinds and messages. Adding a column means deciding its width; there is no default.
+
+Pages use the window's width, so no column is squeezed beside an empty one, and a table scrolls sideways only below about 1200 pixels.
 
 ## Filters
 
@@ -95,10 +97,6 @@ Opening a resource from the list and going back returns to the same rows at the 
 ## Pipelines
 
 A composition, a composition revision and an operation open on a Pipeline tab: the steps in the order they run, the function each calls with its health, and each step's input on request. A step whose function is missing or not healthy is marked, because that is what stops everything the pipeline renders, and the YAML does not say it. Inputs are read from the API server when the tab opens; they are not kept in memory.
-
-## Width
-
-Pages use the window's width. A table's columns are either a width in pixels, for values of known size such as a state or a condition, or a share of what those leave (`"2fr"`). So no column is squeezed beside an empty one, and a table scrolls sideways only below about 1200 pixels.
 
 ## The graph
 

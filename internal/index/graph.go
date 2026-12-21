@@ -1,8 +1,6 @@
 package index
 
 import (
-	"strings"
-
 	"github.com/kubeforge-io/planespotter/internal/semantics"
 )
 
@@ -10,22 +8,15 @@ import (
 // because a reference may use any served version of the kind.
 type objKey struct{ group, kind, namespace, name string }
 
-func groupOf(apiVersion string) string {
-	if i := strings.IndexByte(apiVersion, '/'); i >= 0 {
-		return apiVersion[:i]
-	}
-	return "" // the core group: "v1"
-}
-
 func keyOf(o *semantics.Obj) objKey {
-	return objKey{groupOf(o.APIVersion), o.Kind, o.Namespace, o.Name}
+	return objKey{semantics.Group(o.APIVersion), o.Kind, o.Namespace, o.Name}
 }
 
 // refKeys are the keys a reference from o may mean. A reference without a
 // namespace from a namespaced object points into that object's namespace or
 // at a cluster-scoped object; which one is known only once the target is.
 func refKeys(o *semantics.Obj, r semantics.Ref) (objKey, objKey) {
-	k := objKey{groupOf(r.APIVersion), r.Kind, r.Namespace, r.Name}
+	k := objKey{semantics.Group(r.APIVersion), r.Kind, r.Namespace, r.Name}
 	local := k
 	if r.Namespace == "" {
 		local.namespace = o.Namespace
@@ -136,7 +127,7 @@ func (ix *Index) Tree(uid string, max int) (nodes []Node, more bool, ok bool) {
 }
 
 func (ix *Index) whyMissing(r semantics.Ref) string {
-	g := groupOf(r.APIVersion)
+	g := semantics.Group(r.APIVersion)
 	if g == "" && r.Kind == "Secret" {
 		return MissingSecret
 	}

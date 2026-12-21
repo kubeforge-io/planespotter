@@ -42,7 +42,7 @@ const WORKLOAD = ["managed", "composite", "claim", "composed"];
 
 // itemsOf reads the tiles of one grouping out of the counts of the
 // workload. Nothing is asked of the server that the lists do not already ask.
-export function itemsOf(by: Group, page: Page): Item[] {
+function itemsOf(by: Group, page: Page): Item[] {
   const facet = by === "provider" ? "provider" : by === "namespace" ? "namespace" : "kind";
   const out: Item[] = [];
   for (const [value, total] of Object.entries(page.facets[facet] ?? {})) {
@@ -69,7 +69,7 @@ const REST: Record<Group, string> = { provider: "category:managed", kind: SCOPE,
 
 // budget keeps MAX tiles: first whatever has something not ready, so a
 // failure is never folded away while there is room, then the largest.
-export function budget(items: Item[], by: Group, max = MAX): Item[] {
+function budget(items: Item[], by: Group, max = MAX): Item[] {
   if (items.length <= max) return items;
   const keep = [...items.filter((i) => i.unready > 0), ...items.filter((i) => i.unready === 0)].slice(0, max - 1);
   const rest = items.filter((i) => !keep.includes(i));
@@ -86,7 +86,7 @@ export interface Rect {
 
 // squarify lays weights out as rectangles as near to square as they go,
 // largest first, filling w by h. It is the usual treemap layout.
-export function squarify(weights: number[], w: number, h: number): Rect[] {
+function squarify(weights: number[], w: number, h: number): Rect[] {
   const order = weights.map((v, i) => ({ v, i })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   const out: Rect[] = weights.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
   let left = order.reduce((n, x) => n + x.v, 0);

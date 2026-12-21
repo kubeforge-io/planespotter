@@ -12,10 +12,11 @@ ui:
 test: lint
 	go vet ./...
 	go test -race ./...
+	cd hack && go vet ./... && go test ./...
 
 lint:
 	hack/lint-readonly.sh
-	@test -z "$$(gofmt -l cmd internal e2e)" || { echo "gofmt needed:"; gofmt -l cmd internal e2e; exit 1; }
+	@test -z "$$(gofmt -l cmd internal e2e hack)" || { echo "gofmt needed:"; gofmt -l cmd internal e2e hack; exit 1; }
 
 # chart-test lints the chart and checks the two promises its RBAC makes:
 # a default install grants read verbs only, and Secrets cannot be granted.

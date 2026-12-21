@@ -136,7 +136,7 @@ export function Counts({ c, q }: { c: Count; q: string }) {
 }
 
 // Cols sets a table's column widths, in pixels.
-export function Cols({ w }: { w: number[] }) {
+function Cols({ w }: { w: number[] }) {
   return (
     <colgroup>
       {w.map((x, i) => (
@@ -190,16 +190,6 @@ export function Copy({ text, label = "Copy" }: { text: string; label?: string })
     >
       {done ? "Copied" : label}
     </button>
-  );
-}
-
-export function PageHead({ title, hint, children }: { title: string; hint?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="pagehead">
-      <h2>{title}</h2>
-      {hint && <span className="dim">{hint}</span>}
-      {children}
-    </div>
   );
 }
 

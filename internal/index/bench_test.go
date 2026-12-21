@@ -10,7 +10,7 @@ import (
 )
 
 // BenchmarkQuery measures one list request, total and facets included, over
-// 150,000 objects: the linear pass that bitmap indexes would replace.
+// 150,000 objects, answered from the bitsets.
 func BenchmarkQuery(b *testing.B) {
 	const n = 150_000
 	r := rand.New(rand.NewSource(1))

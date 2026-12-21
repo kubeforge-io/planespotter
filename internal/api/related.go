@@ -43,13 +43,6 @@ func terms(kv ...string) query.Query {
 	return q
 }
 
-func group(apiVersion string) string {
-	if g, _, ok := strings.Cut(apiVersion, "/"); ok {
-		return g
-	}
-	return ""
-}
-
 type relator struct {
 	ix   *index.Index
 	o    *semantics.Obj
@@ -172,7 +165,7 @@ func (r *relator) core(kinds ...string) []*semantics.Obj {
 
 func relate(ix *index.Index, o *semantics.Obj) ([]relation, []link) {
 	r := &relator{ix: ix, o: o}
-	g := group(o.APIVersion)
+	g := semantics.Group(o.APIVersion)
 
 	switch o.Role {
 	case semantics.RoleComposite, semantics.RoleClaim:
@@ -263,7 +256,7 @@ func (r *relator) coreRelations() {
 		r.ref("Revision of", c.ParentPackage, c.DesiredState, strings.TrimSuffix(o.Kind, "Revision"))
 	case "CompositeResourceDefinition":
 		for _, comp := range r.core("Composition") {
-			if f := comp.Core.For; f != nil && f.Kind == c.XRKind && group(f.APIVersion) == c.Group {
+			if f := comp.Core.For; f != nil && f.Kind == c.XRKind && semantics.Group(f.APIVersion) == c.Group {
 				r.object("Composition", comp, "renders "+c.XRKind)
 			}
 		}
@@ -278,7 +271,7 @@ func (r *relator) coreRelations() {
 		if f := c.For; f != nil {
 			found := false
 			for _, x := range r.core("CompositeResourceDefinition") {
-				if x.Core.XRKind == f.Kind && x.Core.Group == group(f.APIVersion) {
+				if x.Core.XRKind == f.Kind && x.Core.Group == semantics.Group(f.APIVersion) {
 					r.object("Renders", x, f.Kind)
 					found = true
 				}
@@ -381,7 +374,7 @@ func (r *relator) usages() {
 		return
 	}
 	is := func(u *semantics.Obj, ref *semantics.Ref) bool {
-		if ref == nil || ref.Name != o.Name || ref.Kind != o.Kind || group(ref.APIVersion) != group(o.APIVersion) {
+		if ref == nil || ref.Name != o.Name || ref.Kind != o.Kind || semantics.Group(ref.APIVersion) != semantics.Group(o.APIVersion) {
 			return false
 		}
 		ns := ref.Namespace

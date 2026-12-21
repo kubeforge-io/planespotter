@@ -313,9 +313,10 @@ func TestCountLeavesOutInactive(t *testing.T) {
 	if total, unready := ix.Count(query.Query{}); total != 5 || unready != 2 {
 		t.Errorf("count = %d, %d unready; want 5, 2", total, unready)
 	}
-	q, _ := query.Parse(NotReady)
+	const notReady = "state:unhealthy state:unknown"
+	q, _ := query.Parse(notReady)
 	if n := ix.Query(q, nil, 0).Total; n != 2 {
-		t.Errorf("%s selects %d, want 2", NotReady, n)
+		t.Errorf("%s selects %d, want 2", notReady, n)
 	}
 }
 

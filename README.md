@@ -10,6 +10,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 
 ![The overview: how much of the control plane is ready, a map of what runs by provider, kind, API or namespace, the platform's six checks, and the last day of changes](docs/images/overview.png)
 
+- [What you get](#what-you-get)
 - [A look](#a-look)
 - [Install](#install)
 - [Configure](#configure)
@@ -18,6 +19,7 @@ Plane spotters watch and log aircraft without ever touching them. Planespotter t
 - [Develop](#develop)
 - [Contribute](#contribute)
 - [Release](#release)
+- [What it does not do](#what-it-does-not-do)
 - [Licence](#licence)
 
 ## What you get
@@ -63,7 +65,7 @@ Crossplane must already be installed. The chart binds to Crossplane's `crossplan
 ### Helm
 
 ```sh
-helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.2.1 \
+helm install planespotter oci://ghcr.io/kubeforge-io/charts/planespotter --version 0.4.2 \
   -n planespotter --create-namespace
 kubectl -n planespotter port-forward svc/planespotter 8080:80
 ```
@@ -82,7 +84,7 @@ spec:
   interval: 1h
   url: oci://ghcr.io/kubeforge-io/charts/planespotter
   ref:
-    semver: 0.2.x
+    semver: 0.4.x
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -170,7 +172,7 @@ It needs `get`, `list` and `watch` on CustomResourceDefinitions and the Crosspla
 
 ```sh
 make build        # UI and binary, into bin/planespotter
-make test         # read-only lint, gofmt, go vet, go test -race
+make test         # read-only lint, gofmt, go vet, go test -race; builds and tests hack too
 make chart-test   # helm lint and the chart's RBAC promises (needs helm)
 make e2e          # the UI in a browser, against a fake API server (needs a Chromium for Playwright)
 make screenshots  # the pictures in this README, taken again (needs the same)
@@ -203,10 +205,10 @@ Issues and pull requests are open to everyone. [CONTRIBUTING.md](CONTRIBUTING.md
 A release is a tag on `main`:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v0.2.0-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
+The [release workflow](.github/workflows/release.yaml) tests the commit, publishes the image and the chart under that version, installs both from the registry into a kind cluster with Crossplane, and only then creates the GitHub release with the chart attached. A tag with a suffix, such as `v1.2.3-rc.1`, makes a pre-release. The chart and the image always carry the same version; the version in `Chart.yaml` is only what a checkout installs.
 
 Publishing is safe to repeat. If a job of the release fails for a reason that is not in the code, such as the registry refusing a push, re-run the failed jobs of that run: nothing needs a new tag.
 

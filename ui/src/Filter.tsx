@@ -236,7 +236,7 @@ const list = (v: string | string[] | undefined) => (v === undefined ? [] : Array
 // matchRows filters rows the way the server filters resources: words are
 // ANDed, key:value compares one field, a bare word looks in all of them,
 // and a leading "-" excludes.
-export function matchRows<T>(rows: T[], fields: Field<T>[], q: string): T[] {
+function matchRows<T>(rows: T[], fields: Field<T>[], q: string): T[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return rows;
   return rows.filter((row) =>

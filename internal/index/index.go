@@ -90,14 +90,6 @@ func isConfigKind(k Kind) bool {
 	return k.Role == semantics.RoleProvider && strings.HasSuffix(k.Kind, "ProviderConfig")
 }
 
-func apiGroup(apiVersion string) string {
-	g, _, ok := strings.Cut(apiVersion, "/")
-	if !ok {
-		return ""
-	}
-	return g
-}
-
 // configOf names the provider config an object uses or is, as
 // Kind.group/name, with the namespace before the name for a namespaced
 // config. A provider's configs live in its base group: a Bucket in
@@ -105,7 +97,7 @@ func apiGroup(apiVersion string) string {
 // which kind. Where the cluster has no such kind of config the name starts
 // with "?": the reference points at nothing. Callers hold mu.
 func (ix *Index) configOf(o *semantics.Obj) string {
-	g := apiGroup(o.APIVersion)
+	g := semantics.Group(o.APIVersion)
 	if o.Role == semantics.RoleProvider && strings.HasSuffix(o.Kind, "ProviderConfig") {
 		if o.Namespace != "" {
 			return o.Kind + "." + g + "/" + o.Namespace + "/" + o.Name

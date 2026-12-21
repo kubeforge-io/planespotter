@@ -24,7 +24,7 @@ const (
 // Info is fixed for the life of the process.
 type Info struct {
 	Version string `json:"version"`
-	Cluster string `json:"cluster"` // kubeconfig context, or empty in-cluster
+	Cluster string `json:"cluster"` // kubeconfig context, or --cluster-name in a cluster
 }
 
 // New returns the handler for everything Planespotter serves.
