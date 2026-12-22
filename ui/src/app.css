@@ -132,7 +132,7 @@ button.small { padding: 1px 8px; font-size: 12px; }
 .bar i.bad { background: var(--c-bad); }
 .tag { margin-left: 2px; padding: 0 6px; border-radius: 8px; border: 1px solid currentColor; color: var(--warn); font-size: 11px; font-weight: 500; }
 .counts { display: inline-flex; gap: 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
-.counts .tot { min-width: 5ch; text-align: right; }
+.counts .tot { min-width: 7ch; text-align: right; }
 .counts .ok { color: var(--faint); }
 a.obj { display: inline-flex; align-items: center; max-width: 100%; }
 a.obj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -191,7 +191,7 @@ aside.facets { width: 256px; flex: none; position: sticky; top: 12px; align-self
 /* The legend for the two numbers sits in the first heading, over their columns. */
 .facets h3 .key { display: inline-flex; gap: 8px; margin-right: 6px; font-size: 11px; font-weight: 400; color: var(--dim); white-space: nowrap; }
 .facets h3 .key b { color: var(--bad); font-weight: 600; }
-.facets h3 .key span { min-width: 5ch; text-align: right; }
+.facets h3 .key span { min-width: var(--w-tot, 5ch); text-align: right; }
 .facets section { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .facets section:last-child { border-bottom: 0; }
 .facets h3 { display: flex; align-items: center; margin: 0 0 2px; font-size: 12px; font-weight: 600; }
@@ -213,7 +213,8 @@ aside.facets { width: 256px; flex: none; position: sticky; top: 12px; align-self
 .facets li button.on .grp { color: inherit; opacity: 0.8; }
 .facets .n { position: relative; display: inline-flex; gap: 8px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Totals keep one column and what is not ready another, whatever their length. */
-.facets .n > span { min-width: 5ch; text-align: right; }
+.facets .n > span { min-width: var(--w-tot, 5ch); text-align: right; }
+.facets .n > b { min-width: var(--w-bad, 0); text-align: right; }
 /* An option the rest of the filter leaves empty stays in its place, greyed. */
 .facets li button.zero:not(.on) { color: var(--faint); }
 .facets li button.zero:not(.on) .n, .facets li button.zero:not(.on) .dot { color: var(--faint); }
@@ -377,10 +378,13 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .meter { display: grid; grid-template-columns: minmax(60px, 1fr) max-content; gap: 12px; align-items: center; }
 .meter .fig { font-variant-numeric: tabular-nums; min-width: 9ch; }
 .strip { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
-.strip .big { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.strip .big { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
 .strip .bar { width: 220px; flex: none; margin: 0 6px; }
 .strip b { font-weight: 600; }
 .strip .push { margin-left: auto; }
+/* In a narrow window the words give way, never the buttons. */
+.strip .seg { flex: none; }
+.strip .seg button, .strip .push { white-space: nowrap; }
 .strip .seg button { padding: 2px 10px; }
 .empty button { margin-left: 6px; }
 
@@ -450,7 +454,7 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .figure:hover .value { color: var(--accent); }
 /* Wide enough for its foot either way, "all ready" or "1,234 not ready",
    so the figures beside it stay where they are when that changes. */
-.figure { min-width: 104px; }
+.figure { min-width: 124px; }
 .figure .label { display: block; white-space: nowrap; }
 .figure .value { display: block; font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .figure .foot { font-size: 12px; color: var(--dim); white-space: nowrap; }

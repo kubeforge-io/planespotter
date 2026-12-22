@@ -146,7 +146,7 @@ export function List(_: { status: Status | null }) {
       <div className="body">
         <Sidebar page={page ?? (error ? all : null)} all={all} q={q} toggle={toggle} clear={(key) => setQ(words(q).filter((w) => !new RegExp(`^-?(${key}${key === "ns" ? "|namespace" : ""}):`).test(w)).join(" "))} />
         <main>
-          <Summary page={page} shown={rows.length} q={q} setState={setState} failed={!!error} />
+          <Summary page={page} whole={all?.total ?? 0} shown={rows.length} q={q} setState={setState} failed={!!error} />
           <Table cols={[112, "3fr", "1.8fr", "2.6fr", 94, 88, 78, "2.6fr", 70]}>
             <thead>
               <tr>
@@ -239,7 +239,10 @@ function SortHead({ by, sort, setSort, title, children }: { by: string; sort: st
 // The three buttons are the last thing in it, against its right edge, and
 // everything that comes and goes with the numbers is to their left: a
 // button that was just pressed is still under the pointer afterwards.
-function Summary({ page, shown, q, setState, failed }: { page: Page | null; shown: number; q: string; setState: (s: string) => void; failed: boolean }) {
+//
+// The total has the room the cluster's own total needs, so the bar beside
+// it starts at the same place whether the filter matches 12 or 120,000.
+function Summary({ page, whole, shown, q, setState, failed }: { page: Page | null; whole: number; shown: number; q: string; setState: (s: string) => void; failed: boolean }) {
   // A filter that cannot be read has no result to wait for.
   // While loading it is the same strip, so the table under it does not move
   // when the answer arrives.
@@ -250,7 +253,7 @@ function Summary({ page, shown, q, setState, failed }: { page: Page | null; show
   const NR = words(NOT_READY).sort().join(" ");
   return (
     <div className="strip">
-      <span className="big"><Num n={page.total} /></span>
+      <span className="big" style={{ minWidth: `${Math.max(whole, page.total).toLocaleString().length}ch` }}><Num n={page.total} /></span>
       <span>{page.total === 1 ? "resource" : "resources"}</span>
       {page.total > 0 && !on && <Bar total={healthy + bad} bad={bad} />}
       {page.total > 0 && !on && (
@@ -303,8 +306,13 @@ function Sidebar({ page, all, q, toggle, clear }: { page: Page | null; all: Page
   // With a state chosen every count is of that state, and "how many of
   // these are not ready" would only repeat it.
   const showBad = !any("state");
+  // The two columns of numbers are as wide as the largest number the
+  // cluster has for them, whatever the filter leaves: a cluster of 100,000
+  // needs more room than one of 900, and needs it on every row alike.
+  const widest = (m: Record<string, Record<string, number>> = {}) => Math.max(0, ...Object.values(m).flatMap((v) => Object.values(v))).toLocaleString().length;
+  const cols = { "--w-tot": `${Math.max(5, widest(whole.facets), widest(f))}ch`, "--w-bad": `${Math.max(widest(whole.unready), widest(u))}ch` } as React.CSSProperties;
   return (
-    <aside className="facets" aria-label="Narrow the list">
+    <aside className="facets" aria-label="Narrow the list" style={cols}>
       <Categories page={page} whole={whole} q={q} toggle={toggle} active={any("category") || any("kind")} clear={() => clear("category|kind")} showBad={showBad} />
       <Section title="State" active={any("state")} clear={() => clear("state")}>
         <ul>
@@ -360,7 +368,7 @@ function Section({ title, hint, count, active, clear, closed, legend, children }
 function Count({ n, bad }: { n: number; bad?: number }) {
   return (
     <span className="n">
-      {bad ? <b title={`${bad.toLocaleString()} of ${n.toLocaleString()} not ready`}><Num n={bad} /></b> : null}
+      <b title={bad ? `${bad.toLocaleString()} of ${n.toLocaleString()} not ready` : undefined}>{bad ? <Num n={bad} /> : "\u200b"}</b>
       <span><Num n={n} /></span>
     </span>
   );
