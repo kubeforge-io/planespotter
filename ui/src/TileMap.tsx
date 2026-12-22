@@ -142,12 +142,14 @@ export function TileMap({ page, by, onBy }: { page: Page; by: Group; onBy: (g: G
     <section className="panel map">
       <header className="sechead">
         <h3>What is running</h3>
-        <span className="hint">{all.length.toLocaleString()} {WORD[by][all.length === 1 ? 1 : 2]}</span>
+        {/* Before the count: that changes with the grouping, and would push
+            the buttons away from under the pointer that chose it. */}
         <span className="seg" role="group" aria-label="Group by">
           {GROUPS.map((g) => (
             <button key={g} type="button" className={g === by ? "on" : ""} aria-pressed={g === by} onClick={() => onBy(g)}>{WORD[g][0]}</button>
           ))}
         </span>
+        <span className="hint">{all.length.toLocaleString()} {WORD[by][all.length === 1 ? 1 : 2]}</span>
         <span className="aside key">
           Not ready: <i className="s0" />none <i className="s1" />under 3% <i className="s2" />under 10% <i className="s3" />more
         </span>

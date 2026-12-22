@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { getApis, getFacets, getOverview, getPackages, getVersions, listPath, notReady, WORKLOAD, type ApiDef, type Missing, type Overview as OverviewData, type OverviewLine, type Package, type Unreadable, type Version } from "./api";
-import { Copy, Hero, rowGo, Section, SplitBar, Table } from "./parts";
+import { Copy, Hero, Num, rowGo, Section, SplitBar, Table } from "./parts";
 import { Link } from "./router";
 import { GROUPS, TileMap, useWidth, type Group } from "./TileMap";
 import { useLive } from "./useLive";
@@ -98,7 +98,7 @@ export function Overview() {
             <ul>
               {data.errors.slice(0, 4).map((e) => (
                 <li key={e.id} {...rowGo(listPath(`error:${e.id}`))}>
-                  <Link to={listPath(`error:${e.id}`)} className="n" title="List these resources">{e.count.toLocaleString()}</Link>
+                  <Link to={listPath(`error:${e.id}`)} className="n" title="List these resources"><Num n={e.count} /></Link>
                   <span className="m" title={e.message}>{e.message}</span>
                 </li>
               ))}
@@ -121,7 +121,7 @@ function Figure({ label, value, to, bad, good }: { label: string; value: number;
   return (
     <Link to={to} className="figure">
       <span className="label">{label}</span>
-      <span className="value">{value.toLocaleString()}</span>
+      <span className="value"><Num n={value} /></span>
       <span className="foot">{bad ? <b>{bad}</b> : good}</span>
     </Link>
   );
@@ -213,7 +213,7 @@ function CheckRow({ c }: { c: Check }) {
       ) : (
         <span className="say dim">{c.good}</span>
       )}
-      {hit > 0 && <span className="hit" title={`${hit.toLocaleString()} resources behind this are not ready`}>{hit.toLocaleString()}</span>}
+      {hit > 0 && <span className="hit" title={`${hit.toLocaleString()} resources behind this are not ready`}><Num n={hit} /></span>}
       {c.bad.length > 1 && (
         <button type="button" className="quiet others" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Hide" : `and ${c.bad.length - 1} more`}
@@ -310,9 +310,9 @@ function Inventory({ lines }: { lines: OverviewLine[] }) {
         {lines.map((l) => (
           <tr key={l.label} {...(l.total ? rowGo(listPath(l.query)) : {})}>
             <td>{l.label}</td>
-            <td className="num">{l.total ? <Link to={listPath(l.query)}>{l.total.toLocaleString()}</Link> : <span className="none">0</span>}</td>
+            <td className="num">{l.total ? <Link to={listPath(l.query)}><Num n={l.total} /></Link> : <span className="none">0</span>}</td>
             <td className="num">
-              {l.unready ? <Link to={notReady(l.query)} className="bad">{l.unready.toLocaleString()}</Link> : <span className="none">–</span>}
+              {l.unready ? <Link to={notReady(l.query)} className="bad"><Num n={l.unready} /></Link> : <span className="none">–</span>}
             </td>
           </tr>
         ))}

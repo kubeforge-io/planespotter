@@ -23,6 +23,15 @@ Every view was reviewed three times, once for each of the people who have to be 
 - **Empty is shown as empty.** A dash for a field that has no value, so a blank cell never means "not loaded".
 - **Tabs switch what is shown, segments switch how.** YAML and Events are tabs; Graph and Tree are a segment.
 
+## Nothing moves that was not asked to
+
+A reader who has found a button, a row or a number should find it in the same place after pressing something, and after the cluster changes under them.
+
+- **A control stays under the pointer that pressed it.** What comes and goes with the numbers sits after the controls or on the far side of them, never before: the list's All / Not ready / Healthy are against the right edge of their strip, and the overview's grouping buttons come before the count they change. A tab's name takes the room of its bold spelling, so choosing one does not push the others.
+- **A figure keeps its room.** Digits are all one width, the figures in the overview's verdict have a width of their own, and the page keeps room for its scrollbar, so a filter that shortens the list does not shift the page sideways.
+- **What changed is marked, not moved.** A figure whose value changes, after a click or because the cluster changed, is tinted where it stands for a moment and then fades (`Num` in `parts.tsx`). The tint is the text's own colour, thinned: it is not a state, so it does not use a state's colour.
+- **Loading has the shape of what is loading.** The list's summary is the same strip before its numbers arrive.
+
 ## Every page opens the same way
 
 A verdict, then the totals, then the detail. The verdict is one sentence in a card with a tick or an exclamation mark: "All 7 packages healthy", "1 of 12 APIs cannot be served", "1,244 resources report 8 distinct errors". Under it sit headline tiles, and under those the table. An object's page follows the same shape: its verdict is its state, its facts sit in the card, and a composite shows how many of the resources it composes are ready.

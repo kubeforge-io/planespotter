@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, expectNoOverflow, option, q, rows, section, test, total } from "./helpers";
 
 test.describe("resources", () => {
@@ -139,6 +140,35 @@ test.describe("resources", () => {
     await input.press("Enter");
     await expect(total(page)).toHaveText("4");
     for (const name of await rows(page).locator("td.name").allInnerTexts()) expect(name).toContain("billing");
+  });
+
+  test("pressing a control does not move it", async ({ page }) => {
+    const at = async (l: Locator) => {
+      const b = (await l.boundingBox())!;
+      return [Math.round(b.x), Math.round(b.y)];
+    };
+    // The list's three buttons, whatever the numbers beside them become.
+    await page.goto("/resources");
+    await expect(total(page)).toHaveText("54");
+    const seg = page.locator(".strip .seg");
+    for (const name of ["Not ready", "Healthy", "All"]) {
+      const button = seg.getByRole("button", { name, exact: true });
+      const before = await at(button);
+      await button.click();
+      await expect(seg.locator("button.on")).toHaveText(name);
+      await expect(page.locator(".strip .big")).not.toBeEmpty();
+      expect(await at(button), `${name} after it was pressed`).toEqual(before);
+    }
+    // The overview's grouping buttons: the count beside them changes with each.
+    await page.goto("/");
+    const group = page.getByRole("group", { name: "Group by" });
+    for (const name of ["Kind", "API", "Namespace", "Provider"]) {
+      const button = group.getByRole("button", { name, exact: true });
+      const before = await at(button);
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(await at(button), `${name} after it was pressed`).toEqual(before);
+    }
   });
 
   test("one click from everything to what is not ready", async ({ page }) => {

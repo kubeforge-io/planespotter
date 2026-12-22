@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getObject, getTree, listPath, type Cause, type Condition, type ObjectDetail, type Tree, type TreeNode } from "./api";
 import { layout, NODE_H, NODE_W, type Placed } from "./layout";
-import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, categoryName, Section, State, Table } from "./parts";
+import { Ago, Bar, Cond, Copy, Counts, Enum, group, Hero, ObjectLink, categoryName, Label, Section, State, Table } from "./parts";
 import { Events, Pipeline, Yaml } from "./Raw";
 import { useRevision } from "./live";
 import { Link, navigate } from "./router";
@@ -182,15 +182,15 @@ export function Detail({ uid }: { uid: string }) {
       <div className="tabs">
         {hasTree && (
           <button className={shown === "composition" ? "on" : ""} onClick={() => setTab("composition")}>
-            Composed resources
+            <Label>Composed resources</Label>
             <span className={`n ${root.unready > 0 ? "bad" : ""}`}>
               {root.unready > 0 ? `${root.unready.toLocaleString()} of ${root.descendants.toLocaleString()} not ready` : root.descendants.toLocaleString()}
             </span>
           </button>
         )}
-        {hasPipeline && <button className={shown === "pipeline" ? "on" : ""} onClick={() => setTab("pipeline")}>Pipeline</button>}
-        <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}>YAML</button>
-        <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
+        {hasPipeline && <button className={shown === "pipeline" ? "on" : ""} onClick={() => setTab("pipeline")}><Label>Pipeline</Label></button>}
+        <button className={shown === "yaml" ? "on" : ""} onClick={() => setTab("yaml")}><Label>YAML</Label></button>
+        <button className={shown === "events" ? "on" : ""} onClick={() => setTab("events")}><Label>Events</Label></button>
       </div>
       {shown === "pipeline" && <Pipeline uid={uid} resourceVersion={obj.resourceVersion} />}
       {shown === "yaml" && <Yaml uid={uid} resourceVersion={obj.resourceVersion} />}
@@ -355,7 +355,10 @@ function Graph({ lay, selected, onSelect, onToggle, onShowAll }: ViewProps & { l
       tools={
         unready.length > 0 && (
           <button onClick={next} title="Move to the next resource that is not ready">
-            Next not ready{turn >= 0 ? ` · ${turn + 1} of ${unready.length}` : ` · ${unready.length}`}
+            Next not ready
+            {/* Room for "3 of 3" from the start, so the button does not grow
+                away from the pointer the first time it is used. */}
+            <span className="turn" style={{ minWidth: `${2 * String(unready.length).length + 5}ch` }}>{turn >= 0 ? ` · ${turn + 1} of ${unready.length}` : ` · ${unready.length}`}</span>
           </button>
         )
       }

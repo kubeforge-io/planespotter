@@ -49,6 +49,35 @@ export function Bar({ total, bad, scale = total }: { total: number; bad: number;
   );
 }
 
+// Num is a figure that can change while it is being read: after a click,
+// or because the cluster changed. Its digits are all one width, so a new
+// value takes the room the old one had, and when the value changes it is
+// marked where it stands for a moment. That mark is what says "this
+// changed"; nothing has to move to say it.
+export function Num({ n }: { n: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const was = useRef(n);
+  useEffect(() => {
+    if (was.current === n) return;
+    was.current = n;
+    const tint = "color-mix(in srgb, currentColor 26%, transparent)";
+    el.current?.animate?.(
+      [
+        { backgroundColor: tint, boxShadow: `0 0 0 3px ${tint}` },
+        { backgroundColor: tint, boxShadow: `0 0 0 3px ${tint}`, offset: 0.35 },
+        { backgroundColor: "transparent", boxShadow: "0 0 0 3px transparent" },
+      ],
+      { duration: 1600, easing: "ease-out" },
+    );
+  }, [n]);
+  return <span ref={el} className="figs">{n.toLocaleString()}</span>;
+}
+
+// Label is the name on a tab. The chosen tab is bold, and bold is wider, so
+// the name always takes the room its bold spelling needs: choosing a tab
+// does not push the ones beside it.
+export const Label = ({ children }: { children: string }) => <span className="lbl" data-label={children}>{children}</span>;
+
 export function Section({ title, hint, aside, children }: { title: ReactNode; hint?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section>
@@ -125,7 +154,7 @@ export function Counts({ c, q }: { c: Count; q: string }) {
   if (c.total === 0) return <span className="none">0</span>;
   return (
     <span className="counts">
-      <Link to={listPath(q)} className="tot">{c.total.toLocaleString()}</Link>
+      <Link to={listPath(q)} className="tot"><Num n={c.total} /></Link>
       {c.unready > 0 ? (
         <Link to={notReady(q)} className="bad">{c.unready.toLocaleString()} not ready</Link>
       ) : (
@@ -238,9 +267,9 @@ export function SplitBar({ states, q = "", noun }: { states: Record<string, numb
       </div>
       <div className="legend">
         {parts.map((p, i) => (i === 0 || p.count > 0) && (
-          <Link key={p.cls} to={listPath(`${q} ${p.to}`.trim())}><i className={p.key} /><b>{p.count.toLocaleString()}</b> {p.word}</Link>
+          <Link key={p.cls} to={listPath(`${q} ${p.to}`.trim())}><i className={p.key} /><b><Num n={p.count} /></b> {p.word}</Link>
         ))}
-        <span>of <b>{total.toLocaleString()}</b> {noun}</span>
+        <span>of <b><Num n={total} /></b> {noun}</span>
       </div>
     </>
   );
@@ -252,7 +281,7 @@ export function Tile({ label, c, to, word = "not ready", good = "all ready" }: {
   return (
     <Link to={to} className="tile">
       <span className="label">{label}</span>
-      <span className="value">{c.total.toLocaleString()}</span>
+      <span className="value"><Num n={c.total} /></span>
       <Bar total={c.total} bad={c.unready} />
       <span className="foot">
         {c.total === 0 ? "none" : c.unready === 0 ? good : (

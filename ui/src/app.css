@@ -32,6 +32,14 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3, p { margin: 0; }
 time { font-variant-numeric: tabular-nums; }
+/* Nothing moves that was not asked to. The page keeps room for its
+   scrollbar, so a filter that shortens the list does not shift it sideways;
+   a figure's digits are all one width, and one that changes is marked where
+   it stands (Num); a tab's name takes the room of its bold spelling. */
+html { scrollbar-gutter: stable; }
+.figs { font-variant-numeric: tabular-nums; border-radius: 2px; }
+.lbl { display: inline-flex; flex-direction: column; }
+.lbl::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
 
 /* Text roles */
 .mono { font-family: var(--mono); font-size: 12.5px; }
@@ -84,7 +92,7 @@ button.small { padding: 1px 8px; font-size: 12px; }
 .tabs button { border: 0; border-radius: 0; background: none; padding: 7px 12px; color: var(--dim); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button:hover { color: var(--text); }
 .tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
-.tabs .n { margin-left: 6px; font-weight: 400; color: var(--dim); }
+.tabs .n { margin-left: 6px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .tabs .n.bad { color: var(--bad); }
 .seg { display: inline-flex; }
 .seg button { border-radius: 0; margin-right: -1px; padding: 3px 10px; }
@@ -265,7 +273,8 @@ main { flex: 1; min-width: 0; }
 .viewport.far .node .stripe { display: none; }
 .vp-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; }
 .vp-tools button { padding: 3px 10px; box-shadow: var(--shadow); }
-.vp-tools .pct { min-width: 52px; font-variant-numeric: tabular-nums; }
+.vp-tools .pct { min-width: 60px; text-align: center; font-variant-numeric: tabular-nums; }
+.vp-tools .turn { display: inline-block; white-space: pre; text-align: left; font-variant-numeric: tabular-nums; }
 .vp-map { position: absolute; right: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--shadow); cursor: crosshair; opacity: 0.94; box-sizing: content-box; padding: 3px; }
 .vp-map rect { fill: var(--faint); }
 .vp-map rect.healthy { fill: var(--c-ok); }
@@ -368,7 +377,7 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .meter { display: grid; grid-template-columns: minmax(60px, 1fr) max-content; gap: 12px; align-items: center; }
 .meter .fig { font-variant-numeric: tabular-nums; min-width: 9ch; }
 .strip { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
-.strip .big { font-size: 18px; font-weight: 650; }
+.strip .big { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .strip .bar { width: 220px; flex: none; margin: 0 6px; }
 .strip b { font-weight: 600; }
 .strip .push { margin-left: auto; }
@@ -439,6 +448,9 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); transform: tr
 .figure { display: block; color: inherit; }
 .figure:hover { text-decoration: none; }
 .figure:hover .value { color: var(--accent); }
+/* Wide enough for its foot either way, "all ready" or "1,234 not ready",
+   so the figures beside it stay where they are when that changes. */
+.figure { min-width: 104px; }
 .figure .label { display: block; white-space: nowrap; }
 .figure .value { display: block; font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .figure .foot { font-size: 12px; color: var(--dim); white-space: nowrap; }

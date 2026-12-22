@@ -6,6 +6,7 @@ import { Errors } from "./Errors";
 import { List } from "./List";
 import { Overview } from "./Overview";
 import { Packages } from "./Packages";
+import { Label } from "./parts";
 import { Link, usePath } from "./router";
 
 // The pages follow how Crossplane is layered: the platform's own health,
@@ -74,7 +75,7 @@ export function App() {
         <span className="cluster">{status?.cluster}</span>
         <nav>
           {NAV.map(([to, label]) => (
-            <Link key={to} to={to} className={path === to || (uid && to === "/resources") ? "on" : ""}>{label}</Link>
+            <Link key={to} to={to} className={path === to || (uid && to === "/resources") ? "on" : ""}><Label>{label}</Label></Link>
           ))}
         </nav>
         <StatusBadge status={status} lost={lost} />

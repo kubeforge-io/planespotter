@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getFacets, getFilterKeys, getFilterValues, getObjects, NOT_READY, type FilterKey, type Page, type Row, type Status } from "./api";
 import { Filter } from "./Filter";
 import { useRevision } from "./live";
-import { Ago, Bar, CATEGORIES, Cond, group, rowGo, State, Table } from "./parts";
+import { Ago, Bar, CATEGORIES, Cond, group, Num, rowGo, State, Table } from "./parts";
 import { arrivedBy, leftAt, Link } from "./router";
 import { useLive } from "./useLive";
 
@@ -236,29 +236,34 @@ function SortHead({ by, sort, setSort, title, children }: { by: string; sort: st
 
 // Summary says how what the filter matches is doing, before any row is
 // read, and is the one click from everything to what needs attention.
+// The three buttons are the last thing in it, against its right edge, and
+// everything that comes and goes with the numbers is to their left: a
+// button that was just pressed is still under the pointer afterwards.
 function Summary({ page, shown, q, setState, failed }: { page: Page | null; shown: number; q: string; setState: (s: string) => void; failed: boolean }) {
   // A filter that cannot be read has no result to wait for.
-  if (!page) return failed ? null : <p className="count">Loading</p>;
+  // While loading it is the same strip, so the table under it does not move
+  // when the answer arrives.
+  if (!page) return failed ? null : <div className="strip"><span className="big">&nbsp;</span><span className="dim">Loading</span></div>;
   const st = page.facets.state ?? {};
   const healthy = st.healthy ?? 0, bad = (st.unhealthy ?? 0) + (st.unknown ?? 0);
   const on = words(q).filter((w) => /^-?state:/.test(w)).sort().join(" ");
   const NR = words(NOT_READY).sort().join(" ");
   return (
     <div className="strip">
-      <span className="big">{page.total.toLocaleString()}</span>
+      <span className="big"><Num n={page.total} /></span>
       <span>{page.total === 1 ? "resource" : "resources"}</span>
       {page.total > 0 && !on && <Bar total={healthy + bad} bad={bad} />}
       {page.total > 0 && !on && (
         <span className="dim">
-          {bad === 0 ? "none of them has a problem" : <><b className="bad">{bad.toLocaleString()} not ready</b> · {healthy.toLocaleString()} healthy</>}
+          {bad === 0 ? "none of them has a problem" : <><b className="bad"><Num n={bad} /> not ready</b> · <Num n={healthy} /> healthy</>}
         </span>
       )}
-      <span className="seg push" role="group" aria-label="Which resources to list">
+      <span className="dim push">{shown < page.total && <>first {shown.toLocaleString()} shown</>}</span>
+      <span className="seg" role="group" aria-label="Which resources to list">
         <button className={on === "" ? "on" : ""} onClick={() => setState("")}>All</button>
         <button className={on === NR ? "on" : ""} onClick={() => setState(NOT_READY)} title="Unhealthy, or not ready yet">Not ready</button>
         <button className={on === "state:healthy" ? "on" : ""} onClick={() => setState("state:healthy")}>Healthy</button>
       </span>
-      {shown < page.total && <span className="dim">first {shown.toLocaleString()} shown</span>}
     </div>
   );
 }
@@ -355,8 +360,8 @@ function Section({ title, hint, count, active, clear, closed, legend, children }
 function Count({ n, bad }: { n: number; bad?: number }) {
   return (
     <span className="n">
-      {bad ? <b title={`${bad.toLocaleString()} of ${n.toLocaleString()} not ready`}>{bad.toLocaleString()}</b> : null}
-      <span>{n.toLocaleString()}</span>
+      {bad ? <b title={`${bad.toLocaleString()} of ${n.toLocaleString()} not ready`}><Num n={bad} /></b> : null}
+      <span><Num n={n} /></span>
     </span>
   );
 }
