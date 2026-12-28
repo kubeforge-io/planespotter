@@ -3,7 +3,7 @@ module github.com/kubeforge-io/planespotter/hack
 go 1.27.5
 
 require (
-	github.com/RoaringBitmap/roaring/v2 v2.33.3
+	github.com/RoaringBitmap/roaring/v2 v2.36.0
 	k8s.io/api v0.38.0
 	k8s.io/apimachinery v0.38.0
 	k8s.io/client-go v0.38.0
